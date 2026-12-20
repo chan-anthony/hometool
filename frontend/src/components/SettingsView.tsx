@@ -1,13 +1,16 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   AlertTriangle,
   Bell,
   Check,
+  Database,
+  Download,
   Globe,
   Plus,
   Save,
   Send,
   Trash2,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -24,10 +27,14 @@ interface SettingsViewProps {
 const COLOR_SWATCHES = [
   "#2563eb", // Royal Blue
   "#16a34a", // Vivid Green
-  "#f59e0b", // Amber Yellow
+  "#eab308", // Bright Yellow
+  "#f97316", // Vibrant Orange
   "#dc2626", // Bright Red
+  "#ec4899", // Hot Pink
   "#9333ea", // Vivid Purple
   "#06b6d4", // Bright Cyan
+  "#14b8a6", // Teal
+  "#84cc16", // Lime Green
 ];
 
 const PRESET_REMINDERS: NotifyReminderSlot[] = [
@@ -87,6 +94,15 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
   const [savedId, setSavedId] = useState<number | null>(null);
   const [pendingDeleteUser, setPendingDeleteUser] = useState<User | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pendingRestorePayload, setPendingRestorePayload] = useState<{
+    data: Record<string, unknown>;
+    users: number;
+    laundry: number;
+    dishes: number;
+  } | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const [testResults, setTestResults] = useState<Record<number, { ok: boolean; text: string }>>(
     {}
   );
@@ -231,6 +247,87 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
       setError(err instanceof Error ? err.message : t.createUserError);
     } finally {
       setAdding(false);
+    }
+  }
+
+  async function handleDownloadBackup() {
+    setBackupBusy(true);
+    setBackupStatus(null);
+    try {
+      const data = await api.exportBackup();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `home-tools-backup-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setBackupStatus({ ok: true, text: t.backupExportSuccess });
+    } catch (err) {
+      setBackupStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : t.backupError,
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
+  async function handleSelectRestoreFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBackupStatus(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        !Array.isArray(parsed.users) ||
+        !Array.isArray(parsed.laundry_requests) ||
+        !Array.isArray(parsed.dish_logs)
+      ) {
+        setBackupStatus({ ok: false, text: t.backupInvalidFile });
+        return;
+      }
+      setPendingRestorePayload({
+        data: parsed,
+        users: parsed.users.length,
+        laundry: parsed.laundry_requests.length,
+        dishes: parsed.dish_logs.length,
+      });
+    } catch {
+      setBackupStatus({ ok: false, text: t.backupInvalidFile });
+    }
+  }
+
+  async function handleConfirmRestore() {
+    if (!pendingRestorePayload) return;
+    setBackupBusy(true);
+    setBackupStatus(null);
+    try {
+      const res = await api.restoreBackup(pendingRestorePayload.data);
+      setPendingRestorePayload(null);
+      await onRefreshUsers();
+      setBackupStatus({
+        ok: true,
+        text: t.backupRestoreSuccess(
+          res.counts.users ?? 0,
+          res.counts.laundry_requests ?? 0,
+          res.counts.dish_logs ?? 0
+        ),
+      });
+    } catch (err) {
+      setBackupStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : t.backupError,
+      });
+    } finally {
+      setBackupBusy(false);
     }
   }
 
@@ -632,6 +729,106 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                 {t.washingDateAnchor}
               </span>
               <span className="font-semibold text-slate-200">{t.localMidnight}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Backup & Restore (shown when global Debug Mode is enabled) */}
+      {debugMode && (
+        <div className="bg-[#161a21] rounded-2xl border border-amber-700/50 p-4 sm:p-5 space-y-3.5">
+          <div className="flex items-center gap-2">
+            <Database className="w-4 h-4 text-amber-400" />
+            <h2 className="text-sm font-bold text-amber-300">{t.backupTitle}</h2>
+          </div>
+          <p className="text-xs text-slate-400">{t.backupDesc}</p>
+
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={() => void handleDownloadBackup()}
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 px-4 py-2 text-xs font-bold text-white active:scale-[0.98] disabled:opacity-50 transition"
+            >
+              <Download className="w-4 h-4" />
+              {backupBusy ? t.downloadingBackupBtn : t.downloadBackupBtn}
+            </button>
+
+            <input
+              ref={restoreInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => void handleSelectRestoreFile(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={() => restoreInputRef.current?.click()}
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-amber-600/70 bg-amber-950/40 hover:bg-amber-950/70 px-4 py-2 text-xs font-bold text-amber-200 active:scale-[0.98] disabled:opacity-50 transition"
+            >
+              <Upload className="w-4 h-4" />
+              {t.restoreBackupBtn}
+            </button>
+          </div>
+
+          {backupStatus && (
+            <div
+              className={`rounded-xl px-3 py-2 text-xs ${
+                backupStatus.ok
+                  ? "bg-emerald-950/60 text-emerald-300 border border-emerald-700/60"
+                  : "bg-red-950/60 text-red-300 border border-red-800/70"
+              }`}
+            >
+              {backupStatus.text}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Restore Backup Confirmation Modal */}
+      {pendingRestorePayload && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          onClick={() => !backupBusy && setPendingRestorePayload(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-[#181c24] border border-[#2d3546] p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-950/80 border border-amber-700/70 text-amber-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-slate-100">{t.restoreModalTitle}</h3>
+                <p className="text-sm text-slate-300 mt-1 leading-relaxed">
+                  {t.restoreModalConfirm(
+                    pendingRestorePayload.users,
+                    pendingRestorePayload.laundry,
+                    pendingRestorePayload.dishes
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={backupBusy}
+                onClick={() => setPendingRestorePayload(null)}
+                className="min-h-[46px] rounded-xl border border-[#2d3546] bg-[#12161c] hover:bg-[#1e2430] text-sm font-semibold text-slate-200 disabled:opacity-50 transition"
+              >
+                {t.cancelBtn}
+              </button>
+              <button
+                type="button"
+                disabled={backupBusy}
+                onClick={() => void handleConfirmRestore()}
+                className="min-h-[46px] rounded-xl bg-amber-600 hover:bg-amber-500 text-sm font-bold text-white disabled:opacity-50 active:scale-[0.98] transition"
+              >
+                {backupBusy ? t.restoringBackupBtn : t.confirmRestoreBtn}
+              </button>
             </div>
           </div>
         </div>

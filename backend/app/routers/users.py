@@ -14,10 +14,14 @@ router = APIRouter(prefix="/api/users", tags=["users"])
 DEFAULT_PALETTE = [
     "#2563eb",  # royal blue
     "#16a34a",  # vivid green
-    "#f59e0b",  # amber yellow
+    "#eab308",  # bright yellow
+    "#f97316",  # vibrant orange
     "#dc2626",  # bright red
+    "#ec4899",  # hot pink
     "#9333ea",  # vivid purple
     "#06b6d4",  # bright cyan
+    "#14b8a6",  # teal
+    "#84cc16",  # lime green
 ]
 
 

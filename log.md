@@ -127,3 +127,28 @@ A simple self-hosted family app running in **Docker Compose** with two tools:
 ### Verification
 - Frontend production build (`tsc --noEmit && vite build`): passed.
 - Backend `pytest -v` in Docker: **13/13 passed**.
+
+
+---
+
+## 2026-12-21 — Code Review Fixes, Server Timezone, Backup/Restore & More Colors
+
+### Changes Made
+- **Code Review Fixes & Edge-Case Tests**:
+  - Fixed before-day laundry reminders (`day_offset < 0`) so they stop at `00:00` of the washing day and never send a "tomorrow" notice on the washing day itself.
+  - Lowered `ntfy` HTTP timeout from `10s` to `4s` so an offline `ntfy` server does not stall the app.
+  - Added ORM cascade delete for `laundry_notifications` when a user is deleted.
+  - Added edge-case tests across `test_laundry.py`, `test_dishes.py`, `test_users.py`, and `test_backup.py`.
+- **Always Use Server Timezone**:
+  - Frontend now reads today's date from the server (`GET /api/info` and `GET /api/dishes/overview`) so every phone uses the server's `TZ` even when traveling.
+- **Past Dish Delete Warning**:
+  - Deleting a dishwashing record from a past date (`< today`) now pops up a warning modal before deleting.
+- **JSON Dump Backup & Restore (Settings Debug)**:
+  - Added `GET /api/backup/export` and `POST /api/backup/restore` (atomic transaction + PostgreSQL ID sequence reset).
+  - Added Download Backup and Restore from File buttons (with confirmation modal) inside the Settings Debug section.
+- **More User Colors**:
+  - Expanded user color options to 10 distinct colors, including bright yellow (`#eab308`).
+
+### Verification
+- Frontend production build (`tsc --noEmit && vite build`): passed.
+- Backend `pytest -v` in Docker: **24/24 passed**.

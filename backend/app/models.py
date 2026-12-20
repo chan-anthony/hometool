@@ -35,6 +35,9 @@ class User(Base):
     laundry_requests: Mapped[list["LaundryRequest"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    laundry_notifications: Mapped[list["LaundryNotification"]] = relationship(
+        cascade="all, delete-orphan"
+    )
     dish_logs: Mapped[list["DishLog"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )

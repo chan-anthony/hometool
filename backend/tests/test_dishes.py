@@ -135,3 +135,24 @@ def test_dishes_only_one_person_per_meal_per_day_and_deselect(client):
     ov3 = client.get("/api/dishes/overview").json()
     assert ov3["lunch"]["today_log"] is None
     assert ov3["lunch"]["today_logged_by"] == []
+
+
+def test_dish_logs_date_range_filtering_and_404_delete(client):
+    alice = _create_user(client, "Alice")
+    _log_dish(client, alice["id"], "2026-11-30", "lunch")
+    _log_dish(client, alice["id"], "2026-12-05", "lunch")
+    _log_dish(client, alice["id"], "2026-12-20", "dinner")
+    _log_dish(client, alice["id"], "2027-01-02", "lunch")
+
+    dec_logs = client.get("/api/dishes/logs?start_date=2026-12-01&end_date=2026-12-31").json()
+    assert len(dec_logs) == 2
+    assert {l["wash_date"] for l in dec_logs} == {"2026-12-05", "2026-12-20"}
+
+    assert client.delete("/api/dishes/logs/999999").status_code == 404
+
+
+def test_all_users_paused_returns_none_next_dishwasher(client):
+    _create_user(client, "Alice", lunch=False, dinner=False)
+    ov = client.get("/api/dishes/overview").json()
+    assert ov["lunch"]["next_dishwasher"] is None
+    assert ov["dinner"]["next_dishwasher"] is None

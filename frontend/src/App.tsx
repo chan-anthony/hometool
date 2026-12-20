@@ -11,9 +11,17 @@ type Tab = "laundry" | "dishes" | "settings";
 
 const DEBUG_STORAGE_KEY = "home_tools_debug_mode";
 
+function getFallbackLocalToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
 export function App() {
   const { lang, toggleLang, t } = useI18n();
   const [users, setUsers] = useState<User[]>([]);
+  const [serverToday, setServerToday] = useState<string>(getFallbackLocalToday);
   const [activeTab, setActiveTab] = useState<Tab>("laundry");
   const [debugMode, setDebugMode] = useState<boolean>(() => {
     return window.localStorage.getItem(DEBUG_STORAGE_KEY) === "true";
@@ -36,8 +44,14 @@ export function App() {
   const loadUsers = useCallback(async () => {
     setError(null);
     try {
-      const list = await api.listUsers();
+      const [list, info] = await Promise.all([
+        api.listUsers(),
+        api.getInfo().catch(() => null),
+      ]);
       setUsers(list);
+      if (info?.current_local_time) {
+        setServerToday(info.current_local_time.slice(0, 10));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t.connectError);
     } finally {
@@ -186,11 +200,14 @@ export function App() {
             {activeTab === "laundry" && (
               <LaundryView
                 users={users}
+                serverToday={serverToday}
                 debugMode={debugMode}
                 onOpenSettings={() => setActiveTab("settings")}
               />
             )}
-            {activeTab === "dishes" && <DishesView users={users} debugMode={debugMode} />}
+            {activeTab === "dishes" && (
+              <DishesView users={users} serverToday={serverToday} debugMode={debugMode} />
+            )}
             {activeTab === "settings" && (
               <SettingsView
                 users={users}

@@ -19,6 +19,7 @@ import type { LaundryCalendarResponse, LaundryDay, User } from "../types";
 
 interface LaundryViewProps {
   users: User[];
+  serverToday: string;
   debugMode: boolean;
   onOpenSettings: () => void;
 }
@@ -71,13 +72,18 @@ function getMonthBounds(year: number, monthIndex: number): { start: string; end:
   return { start: formatYMD(start), end: formatYMD(end) };
 }
 
-export function LaundryView({ users, debugMode, onOpenSettings }: LaundryViewProps) {
+export function LaundryView({
+  users,
+  serverToday,
+  debugMode,
+  onOpenSettings,
+}: LaundryViewProps) {
   const { t, weekdays, locale } = useI18n();
-  const now = new Date();
-  const todayStr = formatYMD(now);
+  const todayStr = serverToday;
+  const initialToday = parseYMD(todayStr);
 
-  const [viewYear, setViewYear] = useState(now.getFullYear());
-  const [viewMonth, setViewMonth] = useState(now.getMonth());
+  const [viewYear, setViewYear] = useState(initialToday.getFullYear());
+  const [viewMonth, setViewMonth] = useState(initialToday.getMonth());
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [earliestDate, setEarliestDate] = useState<string>(todayStr);
 

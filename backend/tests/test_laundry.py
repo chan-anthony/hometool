@@ -372,3 +372,109 @@ def test_multiple_laundry_reminders_fire_and_stop_when_washed(client, db_session
         == 0
     )
     assert len(sent_messages) == 3
+
+
+def test_before_day_reminder_does_not_fire_on_washing_day_itself(client, db_session):
+    resp = client.post(
+        "/api/users",
+        json={
+            "name": "Alice",
+            "ntfy_topic": "family-alice",
+            "notify_reminders": [
+                {"day_offset": -1, "time": "20:00"},
+                {"day_offset": 0, "time": "07:00"},
+            ],
+        },
+    )
+    alice = resp.json()
+
+    # Alice books Dec 25 on Dec 25 morning at 10:00
+    client.post("/api/laundry/requests", json={"user_id": alice["id"], "target_date": "2026-12-25"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+    count = check_and_send_due_laundry_notifications(
+        db_session, now_local=datetime(2026, 12, 25, 10, 0, tzinfo=tz), sender=fake_sender
+    )
+    # Only the same-day 07:00 reminder should fire; the day-before "tomorrow" reminder must NOT fire
+    assert count == 1
+    assert "今日洗衫" in sent_messages[0][1]
+
+
+def test_empty_reminders_list_sends_no_notifications(client, db_session):
+    resp = client.post(
+        "/api/users",
+        json={"name": "Silent", "ntfy_topic": "family-silent", "notify_reminders": []},
+    )
+    user = resp.json()
+    assert user["notify_reminders"] == []
+
+    client.post("/api/laundry/requests", json={"user_id": user["id"], "target_date": "2026-12-25"})
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 25, 9, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+    assert len(sent_messages) == 0
+
+
+def test_laundry_error_and_conflict_edge_cases(client):
+    alice = _create_user(client, "Alice")
+    bob = _create_user(client, "Bob")
+
+    # Calendar validation: end_date < start_date and range > 120 days
+    assert client.get("/api/laundry/calendar?start_date=2026-12-20&end_date=2026-12-10").status_code == 400
+    assert client.get("/api/laundry/calendar?start_date=2026-01-01&end_date=2026-07-01").status_code == 400
+
+    # Alice marks Dec 20 washed
+    res = client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-20"})
+    assert res.status_code == 200
+    washed_req_id = res.json()["winner"]["request_id"]
+
+    # Bob cannot request or mark washed a date already washed by Alice
+    assert client.post("/api/laundry/requests", json={"user_id": bob["id"], "target_date": "2026-12-20"}).status_code == 409
+    assert client.post("/api/laundry/mark-washed", json={"user_id": bob["id"], "target_date": "2026-12-20"}).status_code == 409
+
+    # Cannot delete/cancel a washed record directly; must unwash first
+    assert client.delete(f"/api/laundry/requests/{washed_req_id}").status_code == 409
+    assert client.post(f"/api/laundry/requests/{washed_req_id}/unwash").status_code == 200
+    assert client.delete(f"/api/laundry/requests/{washed_req_id}").status_code == 200
+    assert client.delete(f"/api/laundry/requests/{washed_req_id}").status_code == 404
+
+
+def test_multiple_users_displaced_from_same_day_preserve_priority_order(client, db_session):
+    from datetime import date
+    from app.services.laundry import mark_laundry_washed
+
+    alice = _create_user(client, "Alice")
+    bob = _create_user(client, "Bob")
+    charlie = _create_user(client, "Charlie")
+
+    # Bob washed Dec 1, Charlie never washed (higher priority than Bob)
+    client.post("/api/laundry/mark-washed", json={"user_id": bob["id"], "target_date": "2026-12-01"})
+    client.post("/api/laundry/requests", json={"user_id": bob["id"], "target_date": "2026-12-20"})
+    client.post("/api/laundry/requests", json={"user_id": charlie["id"], "target_date": "2026-12-20"})
+
+    # Alice washes Dec 20 -> Charlie (higher priority) gets Dec 22, Bob gets Dec 24
+    mark_laundry_washed(
+        db_session,
+        user_id=alice["id"],
+        target_date=date(2026, 12, 20),
+        today=date(2026, 12, 20),
+    )
+
+    assert client.get("/api/laundry/day/2026-12-22").json()["winner"]["user"]["name"] == "Charlie"
+    assert client.get("/api/laundry/day/2026-12-24").json()["winner"]["user"]["name"] == "Bob"

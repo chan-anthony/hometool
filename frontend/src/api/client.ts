@@ -135,4 +135,12 @@ export const api = {
     request<{ deleted: boolean }>(`/api/dishes/logs/${logId}`, {
       method: "DELETE",
     }),
+
+  // Backup & Restore
+  exportBackup: () => request<Record<string, unknown>>("/api/backup/export"),
+  restoreBackup: (payload: Record<string, unknown>) =>
+    request<{ restored: boolean; counts: Record<string, number> }>("/api/backup/restore", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

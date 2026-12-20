@@ -13,7 +13,7 @@ from sqlalchemy import inspect, text
 
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine
-from app.routers import dishes, laundry, users
+from app.routers import backup, dishes, laundry, users
 from app.schemas import AppInfoResponse
 from app.services.notifications import check_and_send_due_laundry_notifications
 
@@ -99,6 +99,7 @@ app.add_middleware(
 app.include_router(users.router)
 app.include_router(laundry.router)
 app.include_router(dishes.router)
+app.include_router(backup.router)
 
 
 @app.get("/api/health")

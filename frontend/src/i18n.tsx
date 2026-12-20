@@ -136,6 +136,9 @@ const translations = {
     recentDishHistory: '最近洗碗紀錄',
     noDishLogs: '尚未有洗碗紀錄。',
     deleteLogTitle: '刪除紀錄',
+    deletePastDishTitle: '刪除過往洗碗紀錄',
+    deletePastDishConfirm: (date: string, meal: string, name: string) =>
+      `確定要刪除 ${date} ${meal}（${name}）的過往洗碗紀錄嗎？這會影響洗碗輪班計算。`,
     loadDishesError: '無法載入洗碗資料',
     logDishError: '無法記錄洗碗',
     deleteLogError: '無法刪除紀錄',
@@ -203,6 +206,21 @@ const translations = {
     testPushError: '無法發送測試推播',
     deleteUserError: '無法刪除成員',
     createUserError: '無法新增成員',
+    backupTitle: '資料備份與還原 (Debug)',
+    backupDesc: '匯出完整資料為 JSON 檔案，或從備份檔還原所有成員、洗衣與洗碗紀錄。',
+    downloadBackupBtn: '下載備份檔 (.json)',
+    downloadingBackupBtn: '匯出中...',
+    restoreBackupBtn: '從備份檔還原',
+    restoringBackupBtn: '還原中...',
+    restoreModalTitle: '確認還原備份？',
+    restoreModalConfirm: (users: number, laundry: number, dishes: number) =>
+      `此備份包含 ${users} 位成員、${laundry} 筆洗衣紀錄、${dishes} 筆洗碗紀錄。還原將會覆蓋目前所有資料，確定要繼續嗎？`,
+    confirmRestoreBtn: '確認還原',
+    backupExportSuccess: '備份檔已下載。',
+    backupRestoreSuccess: (users: number, laundry: number, dishes: number) =>
+      `已成功還原 ${users} 位成員、${laundry} 筆洗衣紀錄與 ${dishes} 筆洗碗紀錄。`,
+    backupInvalidFile: '備份檔格式無效，請選擇正確的 JSON 備份檔。',
+    backupError: '備份或還原失敗',
   },
   en: {
     // App shell
@@ -339,6 +357,9 @@ const translations = {
     recentDishHistory: 'Recent Dishwashing History',
     noDishLogs: 'No dish wash logs yet.',
     deleteLogTitle: 'Delete log',
+    deletePastDishTitle: 'Delete Past Dish Record',
+    deletePastDishConfirm: (date: string, meal: string, name: string) =>
+      `Delete past ${meal} record for ${name} on ${date}? This will affect rotation counts.`,
     loadDishesError: 'Failed to load dishwashing data',
     logDishError: 'Failed to log dish wash',
     deleteLogError: 'Failed to delete log',
@@ -408,6 +429,21 @@ const translations = {
     testPushError: 'Failed to send test push',
     deleteUserError: 'Failed to delete user',
     createUserError: 'Failed to create member',
+    backupTitle: 'Backup & Restore (Debug)',
+    backupDesc: 'Export all family data as a JSON dump, or restore from a previous backup file.',
+    downloadBackupBtn: 'Download Backup (.json)',
+    downloadingBackupBtn: 'Exporting...',
+    restoreBackupBtn: 'Restore from File',
+    restoringBackupBtn: 'Restoring...',
+    restoreModalTitle: 'Confirm Restore?',
+    restoreModalConfirm: (users: number, laundry: number, dishes: number) =>
+      `This backup contains ${users} members, ${laundry} laundry records, and ${dishes} dish logs. Restoring will overwrite all current data. Continue?`,
+    confirmRestoreBtn: 'Confirm Restore',
+    backupExportSuccess: 'Backup file downloaded.',
+    backupRestoreSuccess: (users: number, laundry: number, dishes: number) =>
+      `Restored ${users} members, ${laundry} laundry records, and ${dishes} dish logs.`,
+    backupInvalidFile: 'Invalid backup file. Please choose a valid JSON backup.',
+    backupError: 'Backup or restore failed',
   },
 } as const;
 

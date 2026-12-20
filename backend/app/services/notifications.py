@@ -44,7 +44,7 @@ def send_ntfy_message(
         headers["Authorization"] = f"Bearer {settings.ntfy_token}"
 
     try:
-        with httpx.Client(timeout=10.0) as client:
+        with httpx.Client(timeout=4.0) as client:
             resp = client.post(url, content=message.encode("utf-8"), headers=headers)
         if 200 <= resp.status_code < 300:
             return True, url, "Notification sent"
@@ -147,7 +147,7 @@ def check_and_send_due_laundry_notifications(
         if winner_user is None or not winner_user.ntfy_topic:
             continue
 
-        window_end = datetime(
+        day_start = datetime(
             day.target_date.year,
             day.target_date.month,
             day.target_date.day,
@@ -155,7 +155,8 @@ def check_and_send_due_laundry_notifications(
             0,
             0,
             tzinfo=tz,
-        ) + timedelta(days=1)
+        )
+        day_end = day_start + timedelta(days=1)
 
         reminders = winner_user.notify_reminders_values
         same_day_seen = 0
@@ -180,7 +181,10 @@ def check_and_send_due_laundry_notifications(
                 0,
                 tzinfo=tz,
             )
-            if not (trigger_dt <= now_local < window_end):
+            # Before-day reminders must stop once the washing day itself begins (00:00),
+            # so "tomorrow is your wash day" is never pushed on the washing day itself.
+            slot_window_end = day_start if day_offset < 0 else day_end
+            if not (trigger_dt <= now_local < slot_window_end):
                 continue
 
             already_sent = db.scalar(

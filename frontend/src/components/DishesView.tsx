@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Bug,
   Calendar as CalendarIcon,
   Check,
@@ -20,6 +21,7 @@ import type { DishLog, DishMealStatus, DishOverviewResponse, MealType, User } fr
 
 interface DishesViewProps {
   users: User[];
+  serverToday: string;
   debugMode: boolean;
 }
 
@@ -35,22 +37,27 @@ function formatYMD(d: Date): string {
   ).padStart(2, "0")}`;
 }
 
+function parseYMD(ymd: string): Date {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 function getMonthBounds(year: number, monthIndex: number): { start: string; end: string } {
   const start = new Date(year, monthIndex, 1);
   const end = new Date(year, monthIndex + 1, 0);
   return { start: formatYMD(start), end: formatYMD(end) };
 }
 
-export function DishesView({ users, debugMode }: DishesViewProps) {
+export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
   const { t, weekdays, locale } = useI18n();
-  const now = new Date();
-  const todayStr = formatYMD(now);
-
   const [overview, setOverview] = useState<DishOverviewResponse | null>(null);
+  const todayStr = overview?.today ?? serverToday;
+  const initialToday = parseYMD(serverToday);
+
   const [monthLogs, setMonthLogs] = useState<DishLog[]>([]);
-  const [viewYear, setViewYear] = useState(now.getFullYear());
-  const [viewMonth, setViewMonth] = useState(now.getMonth());
-  const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [viewYear, setViewYear] = useState(initialToday.getFullYear());
+  const [viewMonth, setViewMonth] = useState(initialToday.getMonth());
+  const [selectedDate, setSelectedDate] = useState(serverToday);
 
   const [showOtherByMeal, setShowOtherByMeal] = useState<Record<MealType, boolean>>({
     lunch: false,
@@ -58,6 +65,10 @@ export function DishesView({ users, debugMode }: DishesViewProps) {
   });
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const [pendingDeletePastLog, setPendingDeletePastLog] = useState<{
+    log: DishLog;
+    mealName: string;
+  } | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -143,11 +154,10 @@ export function DishesView({ users, debugMode }: DishesViewProps) {
   }
 
   function goToday() {
-    const today = new Date();
-    const ymd = formatYMD(today);
-    setViewYear(today.getFullYear());
-    setViewMonth(today.getMonth());
-    setSelectedDate(ymd);
+    const parsed = parseYMD(todayStr);
+    setViewYear(parsed.getFullYear());
+    setViewMonth(parsed.getMonth());
+    setSelectedDate(todayStr);
   }
 
   async function handleLogForDate(
@@ -157,6 +167,11 @@ export function DishesView({ users, debugMode }: DishesViewProps) {
     existingLog?: DishLog | null
   ) {
     const mealName = mealType === "lunch" ? t.lunch : t.dinner;
+    if (existingLog && existingLog.user.id === user.id && targetDate < todayStr) {
+      setPendingDeletePastLog({ log: existingLog, mealName });
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
@@ -180,6 +195,23 @@ export function DishesView({ users, debugMode }: DishesViewProps) {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : t.logDishError);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmDeletePastLog() {
+    if (!pendingDeletePastLog) return;
+    const { log, mealName } = pendingDeletePastLog;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteDishLog(log.id);
+      setPendingDeletePastLog(null);
+      await loadData();
+      showToast({ message: t.dishToastUndone(log.wash_date, mealName) });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.deleteLogError);
     } finally {
       setBusy(false);
     }
@@ -748,6 +780,53 @@ export function DishesView({ users, debugMode }: DishesViewProps) {
                   </div>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Past Record Delete Warning Modal */}
+      {pendingDeletePastLog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          onClick={() => !busy && setPendingDeletePastLog(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-[#181c24] border border-[#2d3546] p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-950/80 border border-red-800/70 text-red-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-slate-100">{t.deletePastDishTitle}</h3>
+                <p className="text-sm text-slate-300 mt-1 leading-relaxed">
+                  {t.deletePastDishConfirm(
+                    pendingDeletePastLog.log.wash_date,
+                    pendingDeletePastLog.mealName,
+                    pendingDeletePastLog.log.user.name
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPendingDeletePastLog(null)}
+                className="min-h-[46px] rounded-xl border border-[#2d3546] bg-[#12161c] hover:bg-[#1e2430] text-sm font-semibold text-slate-200 disabled:opacity-50 transition"
+              >
+                {t.cancelBtn}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleConfirmDeletePastLog()}
+                className="min-h-[46px] rounded-xl bg-red-600 hover:bg-red-500 text-sm font-bold text-white disabled:opacity-50 active:scale-[0.98] transition"
+              >
+                {busy ? t.deletingBtn : t.confirmDeleteBtn}
+              </button>
             </div>
           </div>
         </div>
