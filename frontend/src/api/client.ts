@@ -7,6 +7,7 @@ import type {
   LaundryHistoryItem,
   MealType,
   NotificationTestResponse,
+  NotifyReminderSlot,
   User,
 } from "../types";
 
@@ -46,6 +47,7 @@ export const api = {
     avatar_color?: string;
     ntfy_topic?: string | null;
     notify_lead_hours?: number;
+    notify_reminders?: NotifyReminderSlot[];
     in_lunch_rotation?: boolean;
     in_dinner_rotation?: boolean;
   }) =>
@@ -60,6 +62,7 @@ export const api = {
       avatar_color?: string;
       ntfy_topic?: string | null;
       notify_lead_hours?: number;
+      notify_reminders?: NotifyReminderSlot[];
       in_lunch_rotation?: boolean;
       in_dinner_rotation?: boolean;
     }

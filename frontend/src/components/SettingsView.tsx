@@ -1,38 +1,88 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, Bell, Check, Globe, Plus, Save, Send, Trash2, Users } from "lucide-react";
+import {
+  AlertTriangle,
+  Bell,
+  Check,
+  Globe,
+  Plus,
+  Save,
+  Send,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
 import { api } from "../api/client";
 import { useI18n, type Language } from "../i18n";
-import type { AppInfo, User } from "../types";
+import type { AppInfo, NotifyReminderSlot, User } from "../types";
 
 interface SettingsViewProps {
   users: User[];
+  debugMode: boolean;
   onRefreshUsers: () => Promise<void>;
 }
 
 const COLOR_SWATCHES = [
-  "#3b82f6",
-  "#10b981",
-  "#f59e0b",
-  "#ec4899",
-  "#8b5cf6",
-  "#06b6d4",
-  "#ef4444",
-  "#84cc16",
+  "#2563eb", // Royal Blue
+  "#16a34a", // Vivid Green
+  "#f59e0b", // Amber Yellow
+  "#dc2626", // Bright Red
+  "#9333ea", // Vivid Purple
+  "#06b6d4", // Bright Cyan
 ];
+
+const PRESET_REMINDERS: NotifyReminderSlot[] = [
+  { day_offset: -1, time: "20:00" },
+  { day_offset: 0, time: "07:00" },
+  { day_offset: 0, time: "12:00" },
+  { day_offset: 0, time: "18:00" },
+  { day_offset: 0, time: "21:00" },
+];
+
+const DEFAULT_REMINDERS: NotifyReminderSlot[] = [{ day_offset: 0, time: "07:00" }];
 
 interface UserDraft {
   name: string;
   avatar_color: string;
   ntfy_topic: string;
-  notify_lead_hours: number;
+  notify_reminders: NotifyReminderSlot[];
   in_lunch_rotation: boolean;
   in_dinner_rotation: boolean;
 }
 
-export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
+interface CustomReminderInput {
+  day_offset: number;
+  time: string;
+}
+
+function reminderKey(r: NotifyReminderSlot): string {
+  return `${r.day_offset}|${r.time}`;
+}
+
+function sortReminders(list: NotifyReminderSlot[]): NotifyReminderSlot[] {
+  const map = new Map<string, NotifyReminderSlot>();
+  for (const r of list) {
+    map.set(reminderKey(r), r);
+  }
+  return Array.from(map.values()).sort((a, b) =>
+    a.day_offset !== b.day_offset ? a.day_offset - b.day_offset : a.time.localeCompare(b.time)
+  );
+}
+
+function toggleReminder(
+  list: NotifyReminderSlot[],
+  target: NotifyReminderSlot
+): NotifyReminderSlot[] {
+  const key = reminderKey(target);
+  const exists = list.some((r) => reminderKey(r) === key);
+  const next = exists ? list.filter((r) => reminderKey(r) !== key) : [...list, target];
+  return sortReminders(next);
+}
+
+export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewProps) {
   const { lang, setLang, t } = useI18n();
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [drafts, setDrafts] = useState<Record<number, UserDraft>>({});
+  const [customInputs, setCustomInputs] = useState<Record<number, CustomReminderInput>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
   const [savedId, setSavedId] = useState<number | null>(null);
   const [pendingDeleteUser, setPendingDeleteUser] = useState<User | null>(null);
@@ -42,22 +92,27 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
   );
   const [error, setError] = useState<string | null>(null);
 
-  // New user form
+  // New user form (defaults to 07:00 on washing day)
   const [newName, setNewName] = useState("");
   const [newTopic, setNewTopic] = useState("");
-  const [newLeadHours, setNewLeadHours] = useState(12);
+  const [newReminders, setNewReminders] = useState<NotifyReminderSlot[]>(DEFAULT_REMINDERS);
+  const [newCustom, setNewCustom] = useState<CustomReminderInput>({
+    day_offset: 0,
+    time: "19:00",
+  });
   const [newLunch, setNewLunch] = useState(true);
   const [newDinner, setNewDinner] = useState(true);
   const [adding, setAdding] = useState(false);
 
-  const leadPresets = [
-    { label: t.presetAtMidnight, hours: 0 },
-    { label: t.presetHoursBefore(3), hours: 3 },
-    { label: t.presetHoursBefore(6), hours: 6 },
-    { label: t.presetHoursBefore(12), hours: 12 },
-    { label: t.preset1Day, hours: 24 },
-    { label: t.preset2Days, hours: 48 },
-  ];
+  function formatDayOffset(offset: number): string {
+    if (offset === 0) return t.reminderDaySame;
+    if (offset === -1) return t.reminderDayBefore1;
+    return t.reminderDayBeforeN(Math.abs(offset));
+  }
+
+  function formatReminderLabel(r: NotifyReminderSlot): string {
+    return `${formatDayOffset(r.day_offset)} ${r.time}`;
+  }
 
   useEffect(() => {
     void api.getInfo().then(setAppInfo).catch(() => {});
@@ -66,11 +121,12 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
   useEffect(() => {
     const next: Record<number, UserDraft> = {};
     for (const u of users) {
+      const list = Array.isArray(u.notify_reminders) ? u.notify_reminders : DEFAULT_REMINDERS;
       next[u.id] = {
         name: u.name,
         avatar_color: u.avatar_color,
         ntfy_topic: u.ntfy_topic ?? "",
-        notify_lead_hours: u.notify_lead_hours,
+        notify_reminders: sortReminders(list),
         in_lunch_rotation: u.in_lunch_rotation,
         in_dinner_rotation: u.in_dinner_rotation,
       };
@@ -95,7 +151,7 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
         name: d.name,
         avatar_color: d.avatar_color,
         ntfy_topic: d.ntfy_topic.trim() || "",
-        notify_lead_hours: Math.max(0, Math.min(336, Number(d.notify_lead_hours) || 0)),
+        notify_reminders: d.notify_reminders,
         in_lunch_rotation: d.in_lunch_rotation,
         in_dinner_rotation: d.in_dinner_rotation,
       });
@@ -160,13 +216,14 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
       await api.createUser({
         name: newName.trim(),
         ntfy_topic: newTopic.trim() || null,
-        notify_lead_hours: newLeadHours,
+        notify_reminders: newReminders,
         in_lunch_rotation: newLunch,
         in_dinner_rotation: newDinner,
       });
       setNewName("");
       setNewTopic("");
-      setNewLeadHours(12);
+      setNewReminders(DEFAULT_REMINDERS);
+      setNewCustom({ day_offset: 0, time: "19:00" });
       setNewLunch(true);
       setNewDinner(true);
       await onRefreshUsers();
@@ -175,6 +232,107 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
     } finally {
       setAdding(false);
     }
+  }
+
+  function renderReminderPicker(
+    selected: NotifyReminderSlot[],
+    onChange: (next: NotifyReminderSlot[]) => void,
+    customInput: CustomReminderInput,
+    onCustomChange: (next: CustomReminderInput) => void
+  ) {
+    const presetKeys = new Set(PRESET_REMINDERS.map(reminderKey));
+    const customSelected = selected.filter((r) => !presetKeys.has(reminderKey(r)));
+
+    return (
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <label className="text-xs font-semibold text-slate-400">{t.laundryReminderHours}</label>
+          <span className="text-xs font-semibold text-blue-400">
+            {t.reminderCountSummary(selected.length)}
+          </span>
+        </div>
+
+        {/* 1-Tap Preset Chips (Before Day + On Washing Day + Follow-ups) */}
+        <div className="flex flex-wrap gap-2">
+          {PRESET_REMINDERS.map((preset) => {
+            const key = reminderKey(preset);
+            const active = selected.some((r) => reminderKey(r) === key);
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onChange(toggleReminder(selected, preset))}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition active:scale-95 inline-flex items-center gap-1.5 ${
+                  active
+                    ? "border-blue-400 bg-blue-600 text-white shadow-sm"
+                    : "border-[#262d3a] bg-[#12161c] text-slate-400 hover:text-slate-200 hover:border-[#364154]"
+                }`}
+              >
+                {active && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                {formatReminderLabel(preset)}
+              </button>
+            );
+          })}
+
+          {/* Any Custom Reminders Added */}
+          {customSelected.map((r) => {
+            const key = reminderKey(r);
+            return (
+              <button
+                key={`custom-${key}`}
+                type="button"
+                onClick={() => onChange(toggleReminder(selected, r))}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border border-blue-400 bg-blue-600 text-white transition active:scale-95 inline-flex items-center gap-1.5"
+              >
+                {formatReminderLabel(r)}
+                <X className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Custom Day + Time Adder */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={customInput.day_offset}
+            onChange={(e) =>
+              onCustomChange({ ...customInput, day_offset: Number(e.target.value) })
+            }
+            className="min-h-[38px] rounded-xl border border-[#2d3545] bg-[#11141a] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value={0}>{t.reminderDaySame}</option>
+            <option value={-1}>{t.reminderDayBefore1}</option>
+            <option value={-2}>{t.reminderDayBeforeN(2)}</option>
+          </select>
+
+          <input
+            type="time"
+            value={customInput.time}
+            onChange={(e) => onCustomChange({ ...customInput, time: e.target.value })}
+            className="min-h-[38px] rounded-xl border border-[#2d3545] bg-[#11141a] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+
+          <button
+            type="button"
+            disabled={!customInput.time}
+            onClick={() => {
+              if (!customInput.time) return;
+              onChange(
+                sortReminders([
+                  ...selected,
+                  { day_offset: customInput.day_offset, time: customInput.time },
+                ])
+              );
+            }}
+            className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#2d3545] bg-[#1b202a] hover:bg-[#242b38] text-xs font-semibold text-slate-200 disabled:opacity-40 transition"
+          >
+            + {t.addCustomHourBtn}
+          </button>
+        </div>
+
+        <p className="text-[11px] text-slate-500">{t.reminderFollowupHint}</p>
+      </div>
+    );
   }
 
   const languageOptions: { value: Language; label: string }[] = [
@@ -213,36 +371,6 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
         </div>
       </div>
 
-      {/* System / ntfy Info Banner */}
-      <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <Bell className="w-4 h-4 text-blue-400" />
-          <h2 className="text-sm font-bold text-slate-100">{t.ntfyInfoTitle}</h2>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-300">
-          <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3">
-            <span className="block text-slate-500 font-semibold uppercase mb-0.5">
-              {t.ntfyServerUrl}
-            </span>
-            <code className="font-mono text-slate-200 break-all">
-              {appInfo?.ntfy_base_url ?? t.loadingEllipsis}
-            </code>
-          </div>
-          <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3">
-            <span className="block text-slate-500 font-semibold uppercase mb-0.5">
-              {t.serverTimezone}
-            </span>
-            <span className="font-semibold text-slate-200">{appInfo?.timezone ?? "..."}</span>
-          </div>
-          <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3">
-            <span className="block text-slate-500 font-semibold uppercase mb-0.5">
-              {t.washingDateAnchor}
-            </span>
-            <span className="font-semibold text-slate-200">{t.localMidnight}</span>
-          </div>
-        </div>
-      </div>
-
       {error && (
         <div className="rounded-xl bg-red-950/60 border border-red-800/70 px-4 py-3 text-sm text-red-300">
           {error}
@@ -258,7 +386,7 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
           <Users className="w-4 h-4 text-blue-400" />
           <h3 className="text-base font-bold text-slate-100">{t.addFamilyMemberTitle}</h3>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-slate-400 mb-1">
               {t.nameLabel}
@@ -284,22 +412,11 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
               className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">
-              {t.notifyLeadLabel}
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={336}
-              value={newLeadHours}
-              onChange={(e) => setNewLeadHours(Number(e.target.value))}
-              className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
         </div>
 
-        <div className="flex items-center justify-between flex-wrap gap-3">
+        {renderReminderPicker(newReminders, setNewReminders, newCustom, setNewCustom)}
+
+        <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
           <div className="flex items-center gap-4 text-sm text-slate-200">
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
@@ -338,6 +455,7 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
           const d = drafts[u.id];
           if (!d) return null;
           const testRes = testResults[u.id];
+          const customVal = customInputs[u.id] ?? { day_offset: 0, time: "19:00" };
 
           return (
             <div
@@ -400,7 +518,7 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1">
                     {t.nameLabel}
@@ -435,68 +553,40 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
                     </button>
                   </div>
                 </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
-                    {t.laundryReminderHours}
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={336}
-                    value={d.notify_lead_hours}
-                    onChange={(e) =>
-                      updateDraft(u.id, { notify_lead_hours: Number(e.target.value) })
-                    }
-                    className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100"
-                  />
-                </div>
               </div>
 
-              {/* Presets + Dish rotation toggles */}
-              <div className="flex items-center justify-between flex-wrap gap-3 pt-3 border-t border-[#222834]">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-xs text-slate-500 mr-1">{t.reminderPresets}</span>
-                  {leadPresets.map((p) => (
-                    <button
-                      key={p.hours}
-                      type="button"
-                      onClick={() => updateDraft(u.id, { notify_lead_hours: p.hours })}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${
-                        d.notify_lead_hours === p.hours
-                          ? "border-blue-500 bg-blue-950/60 text-blue-300"
-                          : "border-[#262d3a] bg-[#12161c] text-slate-400 hover:text-slate-200"
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
+              {/* Before / On Washing Day Reminder Picker */}
+              {renderReminderPicker(
+                d.notify_reminders,
+                (next) => updateDraft(u.id, { notify_reminders: next }),
+                customVal,
+                (val) => setCustomInputs((prev) => ({ ...prev, [u.id]: val }))
+              )}
 
-                <div className="flex items-center gap-4 text-xs font-semibold text-slate-300">
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={d.in_lunch_rotation}
-                      onChange={(e) =>
-                        updateDraft(u.id, { in_lunch_rotation: e.target.checked })
-                      }
-                      className="w-4 h-4 rounded accent-blue-600"
-                    />
-                    <span>{t.lunchDishes}</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={d.in_dinner_rotation}
-                      onChange={(e) =>
-                        updateDraft(u.id, { in_dinner_rotation: e.target.checked })
-                      }
-                      className="w-4 h-4 rounded accent-blue-600"
-                    />
-                    <span>{t.dinnerDishes}</span>
-                  </label>
-                </div>
+              {/* Dish rotation toggles */}
+              <div className="flex items-center justify-end gap-4 pt-3 border-t border-[#222834] text-xs font-semibold text-slate-300">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={d.in_lunch_rotation}
+                    onChange={(e) =>
+                      updateDraft(u.id, { in_lunch_rotation: e.target.checked })
+                    }
+                    className="w-4 h-4 rounded accent-blue-600"
+                  />
+                  <span>{t.lunchDishes}</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={d.in_dinner_rotation}
+                    onChange={(e) =>
+                      updateDraft(u.id, { in_dinner_rotation: e.target.checked })
+                    }
+                    className="w-4 h-4 rounded accent-blue-600"
+                  />
+                  <span>{t.dinnerDishes}</span>
+                </label>
               </div>
 
               {testRes && (
@@ -514,6 +604,39 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
           );
         })}
       </div>
+
+      {/* System / ntfy Info Banner (at bottom, shown when global Debug Mode is enabled) */}
+      {debugMode && (
+        <div className="bg-[#161a21] rounded-2xl border border-amber-700/50 p-4 sm:p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Bell className="w-4 h-4 text-amber-400" />
+            <h2 className="text-sm font-bold text-amber-300">{t.ntfyInfoTitle}</h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-300">
+            <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3">
+              <span className="block text-slate-500 font-semibold uppercase mb-0.5">
+                {t.ntfyServerUrl}
+              </span>
+              <code className="font-mono text-slate-200 break-all">
+                {appInfo?.ntfy_base_url ?? t.loadingEllipsis}
+              </code>
+            </div>
+            <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3">
+              <span className="block text-slate-500 font-semibold uppercase mb-0.5">
+                {t.serverTimezone}
+              </span>
+              <span className="font-semibold text-slate-200">{appInfo?.timezone ?? "..."}</span>
+            </div>
+            <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3">
+              <span className="block text-slate-500 font-semibold uppercase mb-0.5">
+                {t.washingDateAnchor}
+              </span>
+              <span className="font-semibold text-slate-200">{t.localMidnight}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Delete Confirmation Modal */}
       {pendingDeleteUser && (
         <div

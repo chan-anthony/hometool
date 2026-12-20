@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime, timezone
 from typing import Optional
 
@@ -19,6 +20,8 @@ class User(Base):
     avatar_color: Mapped[str] = mapped_column(String(20), nullable=False, default="#3b82f6")
     ntfy_topic: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     notify_lead_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=12)
+    notify_lead_hours_list: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    notify_reminders: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     in_lunch_rotation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     in_dinner_rotation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -35,6 +38,30 @@ class User(Base):
     dish_logs: Mapped[list["DishLog"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+
+    @property
+    def notify_reminders_values(self) -> list[dict]:
+        """Return sorted list of {'day_offset': int, 'time': 'HH:MM'} reminders (default: 07:00 on washing day)."""
+        if self.notify_reminders is not None:
+            try:
+                parsed = json.loads(self.notify_reminders)
+                if isinstance(parsed, list):
+                    cleaned: list[dict] = []
+                    seen: set[tuple[int, str]] = set()
+                    for item in parsed:
+                        if not isinstance(item, dict):
+                            continue
+                        day_offset = int(item.get("day_offset", 0))
+                        time_str = str(item.get("time", "07:00"))
+                        key = (day_offset, time_str)
+                        if key not in seen:
+                            seen.add(key)
+                            cleaned.append({"day_offset": day_offset, "time": time_str})
+                    cleaned.sort(key=lambda r: (r["day_offset"], r["time"]))
+                    return cleaned
+            except Exception:
+                pass
+        return [{"day_offset": 0, "time": "07:00"}]
 
 
 class LaundryRequest(Base):

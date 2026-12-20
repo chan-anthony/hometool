@@ -1,11 +1,17 @@
 export type MealType = "lunch" | "dinner";
 
+export interface NotifyReminderSlot {
+  day_offset: number; // 0 = washing day, -1 = day before, -2 = 2 days before
+  time: string; // "HH:MM"
+}
+
 export interface User {
   id: number;
   name: string;
   avatar_color: string;
   ntfy_topic: string | null;
   notify_lead_hours: number;
+  notify_reminders: NotifyReminderSlot[];
   in_lunch_rotation: boolean;
   in_dinner_rotation: boolean;
   lunch_count_offset: number;

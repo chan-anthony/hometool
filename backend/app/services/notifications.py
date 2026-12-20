@@ -1,3 +1,4 @@
+import base64
 import logging
 from datetime import date, datetime, timedelta
 from typing import Optional
@@ -13,6 +14,15 @@ from app.services.laundry import get_laundry_calendar
 logger = logging.getLogger(__name__)
 
 
+def _encode_header_value(value: str) -> str:
+    try:
+        value.encode("ascii")
+        return value
+    except UnicodeEncodeError:
+        b64 = base64.b64encode(value.encode("utf-8")).decode("ascii")
+        return f"=?UTF-8?B?{b64}?="
+
+
 def send_ntfy_message(
     topic: str,
     title: str,
@@ -26,7 +36,7 @@ def send_ntfy_message(
     url = f"{base}/{clean_topic}"
 
     headers = {
-        "Title": title,
+        "Title": _encode_header_value(title),
         "Tags": tags,
         "Priority": priority,
     }
@@ -51,17 +61,25 @@ def send_laundry_rescheduled_notification(
     old_date: date,
     new_date: date,
     sender=send_ntfy_message,
+    today: Optional[date] = None,
 ) -> bool:
     """Push an ntfy notification informing an affected user of their new washing date."""
     if not affected_user.ntfy_topic:
         return False
 
-    title = f"Laundry Rescheduled: {new_date.isoformat()}"
+    if today is None:
+        today = datetime.now(get_settings().zoneinfo).date()
+
+    days_after = (new_date - today).days
+    if days_after <= 0:
+        days_text = "今天"
+    else:
+        days_text = f"{days_after} 天後"
+
+    title = f"洗衣日期已順延：{new_date.isoformat()}（{days_text}）"
     body = (
         f"Hi {affected_user.name}，因為 {washer_name} 已於 {washed_date.isoformat()} 洗衫，"
-        f"你的洗衣日期已由 {old_date.isoformat()} 順延至 {new_date.isoformat()}。\n"
-        f"(Your laundry date moved from {old_date.isoformat()} to {new_date.isoformat()} "
-        f"because {washer_name} washed on {washed_date.isoformat()}.)"
+        f"你的洗衣日期已由 {old_date.isoformat()} 順延至 {new_date.isoformat()}（{days_text}）。"
     )
 
     ok, _, detail = sender(
@@ -129,8 +147,7 @@ def check_and_send_due_laundry_notifications(
         if winner_user is None or not winner_user.ntfy_topic:
             continue
 
-        # Default washing date anchor is 00:00 in configured local timezone
-        anchor_dt = datetime(
+        window_end = datetime(
             day.target_date.year,
             day.target_date.month,
             day.target_date.day,
@@ -138,58 +155,98 @@ def check_and_send_due_laundry_notifications(
             0,
             0,
             tzinfo=tz,
-        )
-        lead_hours = max(int(winner_user.notify_lead_hours), 0)
-        trigger_dt = anchor_dt - timedelta(hours=lead_hours)
-        window_end = anchor_dt + timedelta(hours=24)
+        ) + timedelta(days=1)
 
-        if not (trigger_dt <= now_local < window_end):
-            continue
+        reminders = winner_user.notify_reminders_values
+        same_day_seen = 0
 
-        already_sent = db.scalar(
-            select(LaundryNotification).where(
-                LaundryNotification.target_date == day.target_date,
-                LaundryNotification.user_id == winner_user.id,
-                LaundryNotification.status == "sent",
+        for rem in reminders:
+            day_offset = int(rem["day_offset"])
+            hh_str, mm_str = rem["time"].split(":")
+            hour, minute = int(hh_str), int(mm_str)
+            slot_key = day_offset * 1440 + hour * 60 + minute
+
+            is_followup = day_offset == 0 and same_day_seen > 0
+            if day_offset == 0:
+                same_day_seen += 1
+
+            trigger_date = day.target_date + timedelta(days=day_offset)
+            trigger_dt = datetime(
+                trigger_date.year,
+                trigger_date.month,
+                trigger_date.day,
+                hour,
+                minute,
+                0,
+                tzinfo=tz,
             )
-        )
-        if already_sent is not None:
-            continue
+            if not (trigger_dt <= now_local < window_end):
+                continue
 
-        title = f"Laundry Reminder: {day.target_date.isoformat()}"
-        if lead_hours == 0:
-            body = (
-                f"Hi {winner_user.name}, today ({day.target_date.isoformat()}) is your clothes washing day! "
-                "Remember to mark it as washed when done."
+            already_sent = db.scalar(
+                select(LaundryNotification).where(
+                    LaundryNotification.target_date == day.target_date,
+                    LaundryNotification.user_id == winner_user.id,
+                    LaundryNotification.lead_hours == slot_key,
+                    LaundryNotification.status == "sent",
+                )
             )
-        else:
-            body = (
-                f"Hi {winner_user.name}, you are scheduled to wash clothes on {day.target_date.isoformat()} "
-                f"(reminder {lead_hours}h before 00:00). Remember to mark it as washed when done!"
+            if already_sent is not None:
+                continue
+
+            if day_offset < 0:
+                days_before = abs(day_offset)
+                title = f"洗衫提醒：{day.target_date.isoformat()}"
+                day_zh = "明天" if days_before == 1 else f"{days_before} 天後"
+                body = f"Hi {winner_user.name}，提醒你{day_zh}（{day.target_date.isoformat()}）係你洗衫日！"
+            elif is_followup:
+                title = f"再次提醒洗衫：{day.target_date.isoformat()}"
+                body = (
+                    f"Hi {winner_user.name}，再次提醒：今天（{day.target_date.isoformat()}）"
+                    "係你洗衫日，你尚未標記已洗完喔！"
+                )
+            else:
+                title = f"今日洗衫：{day.target_date.isoformat()}"
+                body = (
+                    f"Hi {winner_user.name}，今天（{day.target_date.isoformat()}）"
+                    "係你洗衫日！洗完記得標記已洗。"
+                )
+
+            ok, _, detail = sender(
+                topic=winner_user.ntfy_topic,
+                title=title,
+                message=body,
             )
 
-        ok, _, detail = sender(
-            topic=winner_user.ntfy_topic,
-            title=title,
-            message=body,
-        )
+            record = LaundryNotification(
+                target_date=day.target_date,
+                user_id=winner_user.id,
+                lead_hours=slot_key,
+                topic=winner_user.ntfy_topic,
+                status="sent" if ok else "failed",
+                error_message=None if ok else detail,
+                sent_at=utc_now(),
+            )
+            db.add(record)
+            db.commit()
 
-        record = LaundryNotification(
-            target_date=day.target_date,
-            user_id=winner_user.id,
-            lead_hours=lead_hours,
-            topic=winner_user.ntfy_topic,
-            status="sent" if ok else "failed",
-            error_message=None if ok else detail,
-            sent_at=utc_now(),
-        )
-        db.add(record)
-        db.commit()
-
-        if ok:
-            sent_count += 1
-            logger.info("Sent laundry reminder to %s for %s", winner_user.name, day.target_date)
-        else:
-            logger.warning("Failed laundry reminder to %s for %s: %s", winner_user.name, day.target_date, detail)
+            if ok:
+                sent_count += 1
+                logger.info(
+                    "Sent laundry reminder (offset=%sd %s) to %s for %s",
+                    day_offset,
+                    rem["time"],
+                    winner_user.name,
+                    day.target_date,
+                )
+            else:
+                logger.warning(
+                    "Failed laundry reminder (offset=%sd %s) to %s for %s: %s",
+                    day_offset,
+                    rem["time"],
+                    winner_user.name,
+                    day.target_date,
+                    detail,
+                )
 
     return sent_count

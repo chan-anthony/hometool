@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import inspect, text
 
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine
@@ -36,10 +37,25 @@ async def _notification_loop() -> None:
         await asyncio.sleep(interval)
 
 
+def _ensure_schema_columns() -> None:
+    inspector = inspect(engine)
+    if "users" in inspector.get_table_names():
+        existing_cols = {c["name"] for c in inspector.get_columns("users")}
+        if "notify_lead_hours_list" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN notify_lead_hours_list VARCHAR(200)"))
+            logger.info("Added missing column users.notify_lead_hours_list")
+        if "notify_reminders" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN notify_reminders TEXT"))
+            logger.info("Added missing column users.notify_reminders")
+
+
 def _init_db_with_retry(max_attempts: int = 10, delay_seconds: float = 1.5) -> None:
     for attempt in range(1, max_attempts + 1):
         try:
             Base.metadata.create_all(bind=engine)
+            _ensure_schema_columns()
             return
         except Exception as exc:
             if attempt == max_attempts:

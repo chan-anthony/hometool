@@ -1,10 +1,38 @@
 from datetime import date, datetime
+import re
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 MealType = Literal["lunch", "dinner"]
+
+_TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+class NotifyReminderSlot(BaseModel):
+    day_offset: int = Field(default=0, ge=-7, le=0)  # 0 = on washing day, -1 = 1 day before, etc.
+    time: str = Field(default="07:00")
+
+    @field_validator("time")
+    @classmethod
+    def validate_time_hhmm(cls, v: str) -> str:
+        clean = v.strip()
+        if not _TIME_RE.match(clean):
+            raise ValueError("time must be in HH:MM 24-hour format (e.g. 07:00)")
+        return clean
+
+
+def _normalize_reminders(values: list[NotifyReminderSlot]) -> list[NotifyReminderSlot]:
+    seen: set[tuple[int, str]] = set()
+    unique: list[NotifyReminderSlot] = []
+    for item in values:
+        key = (item.day_offset, item.time)
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    unique.sort(key=lambda r: (r.day_offset, r.time))
+    return unique
 
 
 # ---------- User Schemas ----------
@@ -15,8 +43,18 @@ class UserCreate(BaseModel):
     avatar_color: Optional[str] = Field(default=None, max_length=20)
     ntfy_topic: Optional[str] = Field(default=None, max_length=120)
     notify_lead_hours: int = Field(default=12, ge=0, le=336)
+    notify_reminders: Optional[list[NotifyReminderSlot]] = Field(default=None)
     in_lunch_rotation: bool = True
     in_dinner_rotation: bool = True
+
+    @field_validator("notify_reminders")
+    @classmethod
+    def validate_reminders(
+        cls, v: Optional[list[NotifyReminderSlot]]
+    ) -> Optional[list[NotifyReminderSlot]]:
+        if v is None:
+            return None
+        return _normalize_reminders(v)
 
 
 class UserUpdate(BaseModel):
@@ -24,8 +62,18 @@ class UserUpdate(BaseModel):
     avatar_color: Optional[str] = Field(default=None, max_length=20)
     ntfy_topic: Optional[str] = Field(default=None, max_length=120)
     notify_lead_hours: Optional[int] = Field(default=None, ge=0, le=336)
+    notify_reminders: Optional[list[NotifyReminderSlot]] = Field(default=None)
     in_lunch_rotation: Optional[bool] = None
     in_dinner_rotation: Optional[bool] = None
+
+    @field_validator("notify_reminders")
+    @classmethod
+    def validate_reminders(
+        cls, v: Optional[list[NotifyReminderSlot]]
+    ) -> Optional[list[NotifyReminderSlot]]:
+        if v is None:
+            return None
+        return _normalize_reminders(v)
 
 
 class UserOut(BaseModel):
@@ -36,6 +84,7 @@ class UserOut(BaseModel):
     avatar_color: str
     ntfy_topic: Optional[str]
     notify_lead_hours: int
+    notify_reminders: list[NotifyReminderSlot] = Field(validation_alias="notify_reminders_values")
     in_lunch_rotation: bool
     in_dinner_rotation: bool
     lunch_count_offset: int

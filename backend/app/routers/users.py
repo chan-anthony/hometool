@@ -1,3 +1,4 @@
+import json
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,14 +12,12 @@ from app.services.notifications import send_ntfy_message
 router = APIRouter(prefix="/api/users", tags=["users"])
 
 DEFAULT_PALETTE = [
-    "#3b82f6",  # blue
-    "#10b981",  # emerald
-    "#f59e0b",  # amber
-    "#ec4899",  # pink
-    "#8b5cf6",  # violet
-    "#06b6d4",  # cyan
-    "#ef4444",  # red
-    "#84cc16",  # lime
+    "#2563eb",  # royal blue
+    "#16a34a",  # vivid green
+    "#f59e0b",  # amber yellow
+    "#dc2626",  # bright red
+    "#9333ea",  # vivid purple
+    "#06b6d4",  # bright cyan
 ]
 
 
@@ -47,11 +46,17 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
     lunch_offset = compute_join_offset(db, "lunch", None) if payload.in_lunch_rotation else 0
     dinner_offset = compute_join_offset(db, "dinner", None) if payload.in_dinner_rotation else 0
 
+    if payload.notify_reminders is not None:
+        reminders_json = json.dumps([r.model_dump() for r in payload.notify_reminders])
+    else:
+        reminders_json = json.dumps([{"day_offset": 0, "time": "07:00"}])
+
     user = User(
         name=clean_name,
         avatar_color=color,
         ntfy_topic=topic,
         notify_lead_hours=payload.notify_lead_hours,
+        notify_reminders=reminders_json,
         in_lunch_rotation=payload.in_lunch_rotation,
         in_dinner_rotation=payload.in_dinner_rotation,
         lunch_count_offset=lunch_offset,
@@ -87,6 +92,8 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
         clean_topic = payload.ntfy_topic.strip()
         user.ntfy_topic = clean_topic if clean_topic else None
 
+    if payload.notify_reminders is not None:
+        user.notify_reminders = json.dumps([r.model_dump() for r in payload.notify_reminders])
     if payload.notify_lead_hours is not None:
         user.notify_lead_hours = payload.notify_lead_hours
 
@@ -128,8 +135,8 @@ def test_user_notification(user_id: int, db: Session = Depends(get_db)) -> Notif
 
     ok, url, detail = send_ntfy_message(
         topic=user.ntfy_topic,
-        title="Home Tools Test Notification",
-        message=f"Hi {user.name}! Your ntfy push notification is working.",
+        title="家庭小工具測試通知",
+        message=f"Hi {user.name}！你的 ntfy 推播通知運作正常。",
         tags="white_check_mark,house",
     )
     return NotificationTestResponse(ok=ok, topic=user.ntfy_topic, ntfy_url=url, detail=detail)

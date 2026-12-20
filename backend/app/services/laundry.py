@@ -401,6 +401,7 @@ def mark_laundry_washed(
                     old_date=old_date,
                     new_date=new_date,
                     sender=sender_fn,
+                    today=today,
                 )
 
     return req

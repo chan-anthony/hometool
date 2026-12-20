@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Globe, History, Home, Plus, RefreshCw, Settings, Shirt, UserPlus, Utensils } from "lucide-react";
+import { Bug, Globe, History, Home, Plus, RefreshCw, Settings, Shirt, UserPlus, Utensils } from "lucide-react";
 import { api } from "./api/client";
 import { DishesView } from "./components/DishesView";
 import { HistoryView } from "./components/HistoryView";
@@ -10,12 +10,25 @@ import type { User } from "./types";
 
 type Tab = "laundry" | "dishes" | "history" | "settings";
 
+const DEBUG_STORAGE_KEY = "home_tools_debug_mode";
+
 export function App() {
   const { lang, toggleLang, t } = useI18n();
   const [users, setUsers] = useState<User[]>([]);
   const [activeTab, setActiveTab] = useState<Tab>("laundry");
+  const [debugMode, setDebugMode] = useState<boolean>(() => {
+    return window.localStorage.getItem(DEBUG_STORAGE_KEY) === "true";
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  function toggleDebugMode() {
+    setDebugMode((prev) => {
+      const next = !prev;
+      window.localStorage.setItem(DEBUG_STORAGE_KEY, String(next));
+      return next;
+    });
+  }
 
   // Quick onboarding when no family members exist yet
   const [firstMemberName, setFirstMemberName] = useState("");
@@ -173,13 +186,40 @@ export function App() {
         ) : (
           <>
             {activeTab === "laundry" && (
-              <LaundryView users={users} onOpenSettings={() => setActiveTab("settings")} />
+              <LaundryView
+                users={users}
+                debugMode={debugMode}
+                onOpenSettings={() => setActiveTab("settings")}
+              />
             )}
             {activeTab === "dishes" && <DishesView users={users} />}
             {activeTab === "history" && <HistoryView />}
             {activeTab === "settings" && (
-              <SettingsView users={users} onRefreshUsers={loadUsers} />
+              <SettingsView
+                users={users}
+                debugMode={debugMode}
+                onRefreshUsers={loadUsers}
+              />
             )}
+
+            {/* Bottom Debug Mode Toggle */}
+            <div className="mt-8 pt-4 border-t border-[#202632] flex justify-center">
+              <button
+                type="button"
+                onClick={toggleDebugMode}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition active:scale-95 ${
+                  debugMode
+                    ? "border-amber-600/70 bg-amber-950/50 text-amber-300"
+                    : "border-[#252c38] bg-[#161a21] text-slate-500 hover:text-slate-300"
+                }`}
+              >
+                <Bug className="w-3.5 h-3.5" />
+                <span>{t.debugModeLabel}:</span>
+                <span className={debugMode ? "text-amber-200 font-bold" : "text-slate-400"}>
+                  {debugMode ? t.debugModeOn : t.debugModeOff}
+                </span>
+              </button>
+            </div>
           </>
         )}
       </main>

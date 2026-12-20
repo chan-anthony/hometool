@@ -20,6 +20,7 @@ import type { LaundryCalendarResponse, LaundryDay, User } from "../types";
 
 interface LaundryViewProps {
   users: User[];
+  debugMode: boolean;
   onOpenSettings: () => void;
 }
 
@@ -71,7 +72,7 @@ function getMonthBounds(year: number, monthIndex: number): { start: string; end:
   return { start: formatYMD(start), end: formatYMD(end) };
 }
 
-export function LaundryView({ users, onOpenSettings }: LaundryViewProps) {
+export function LaundryView({ users, debugMode, onOpenSettings }: LaundryViewProps) {
   const { t, weekdays, locale } = useI18n();
   const now = new Date();
   const todayStr = formatYMD(now);
@@ -85,7 +86,6 @@ export function LaundryView({ users, onOpenSettings }: LaundryViewProps) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showDebug, setShowDebug] = useState(false);
   const [showOtherWashers, setShowOtherWashers] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -753,26 +753,15 @@ export function LaundryView({ users, onOpenSettings }: LaundryViewProps) {
         </div>
       </div>
 
-      {/* Collapsible Calculation Debug Section */}
-      <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setShowDebug((prev) => !prev)}
-          className="w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-[#1b2029] transition"
-        >
-          <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-400">
-            <Bug className="w-4 h-4 text-slate-500" />
-            {t.debugToggleTitle}
-          </span>
-          {showDebug ? (
-            <ChevronUp className="w-4 h-4 text-slate-500" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-slate-500" />
-          )}
-        </button>
+      {/* Calculation Debug Section (shown when global Debug Mode is enabled) */}
+      {debugMode && (
+        <div className="bg-[#161a21] rounded-2xl border border-amber-700/50 overflow-hidden">
+          <div className="px-4 py-3 flex items-center gap-2 border-b border-[#222834]">
+            <Bug className="w-4 h-4 text-amber-400" />
+            <span className="text-xs font-bold text-amber-300">{t.debugToggleTitle}</span>
+          </div>
 
-        {showDebug && (
-          <div className="px-4 pb-4 pt-1 border-t border-[#222834] space-y-4 text-xs">
+          <div className="p-4 space-y-4 text-xs">
             {/* Rules */}
             <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3.5 space-y-1.5 text-slate-400">
               <p className="font-semibold text-slate-200 mb-1">{t.debugRulesTitle}</p>
@@ -879,8 +868,8 @@ export function LaundryView({ users, onOpenSettings }: LaundryViewProps) {
               </div>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

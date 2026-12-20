@@ -84,19 +84,19 @@ def test_laundry_notification_anchored_at_midnight_and_deduplicated(client, db_s
 
     tz = ZoneInfo("Asia/Hong_Kong")
 
-    # 11:59 on Dec 24 is 12h 1m before Dec 25 00:00 -> should NOT send yet
+    # 06:59 on Dec 25 is before default 07:00 -> should NOT send yet
     count = check_and_send_due_laundry_notifications(
         db_session,
-        now_local=datetime(2026, 12, 24, 11, 59, tzinfo=tz),
+        now_local=datetime(2026, 12, 25, 6, 59, tzinfo=tz),
         sender=fake_sender,
     )
     assert count == 0
     assert len(sent_messages) == 0
 
-    # 12:00 on Dec 24 is exactly 12h before Dec 25 00:00 -> should send to Alice (winner)
+    # 07:00 on Dec 25 is default morning reminder -> should send to Alice (winner)
     count = check_and_send_due_laundry_notifications(
         db_session,
-        now_local=datetime(2026, 12, 24, 12, 0, tzinfo=tz),
+        now_local=datetime(2026, 12, 25, 7, 0, tzinfo=tz),
         sender=fake_sender,
     )
     assert count == 1
@@ -105,17 +105,17 @@ def test_laundry_notification_anchored_at_midnight_and_deduplicated(client, db_s
     # Running again 5 mins later should NOT duplicate
     count = check_and_send_due_laundry_notifications(
         db_session,
-        now_local=datetime(2026, 12, 24, 12, 5, tzinfo=tz),
+        now_local=datetime(2026, 12, 25, 7, 5, tzinfo=tz),
         sender=fake_sender,
     )
     assert count == 0
     assert len(sent_messages) == 1
 
-    # If Alice washes on Dec 24, pending Dec 25 requests delay: Bob gets Dec 26, Alice gets Dec 27
+    # If Alice washes on Dec 24, pending Dec 25 requests delay: Bob gets Dec 26, Alice gets Dec 28
     client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-24"})
     count = check_and_send_due_laundry_notifications(
         db_session,
-        now_local=datetime(2026, 12, 25, 13, 0, tzinfo=tz),
+        now_local=datetime(2026, 12, 26, 7, 0, tzinfo=tz),
         sender=fake_sender,
     )
     assert count == 1
@@ -177,21 +177,21 @@ def test_mark_washed_delays_following_schedules_and_pushes_ntfy(client, db_sessi
     assert d26["state"] == "scheduled"
     assert d26["winner"]["user"]["name"] == "Dave"
 
-    # Verify ntfy notifications were pushed to all 3 affected users with their new dates
+    # Verify ntfy notifications were pushed in Traditional Chinese with new date + days after today
     assert len(sent_messages) == 3
     by_topic = {topic: (title, msg) for topic, title, msg in sent_messages}
     assert "2026-12-22" in by_topic["family-bob"][0]
-    assert "2026-12-22" in by_topic["family-bob"][1]
+    assert "2 天後" in by_topic["family-bob"][1]
     assert "2026-12-24" in by_topic["family-charlie"][0]
-    assert "2026-12-24" in by_topic["family-charlie"][1]
+    assert "4 天後" in by_topic["family-charlie"][1]
     assert "2026-12-26" in by_topic["family-dave"][0]
-    assert "2026-12-26" in by_topic["family-dave"][1]
+    assert "6 天後" in by_topic["family-dave"][1]
 
-    # Reschedule notification must NOT block the scheduled pre-wash reminder for Bob on Dec 22
+    # Reschedule notification must NOT block the scheduled 07:00 reminder for Bob on Dec 22
     tz = ZoneInfo("Asia/Hong_Kong")
     reminder_count = check_and_send_due_laundry_notifications(
         db_session,
-        now_local=datetime(2026, 12, 21, 12, 0, tzinfo=tz),
+        now_local=datetime(2026, 12, 22, 7, 0, tzinfo=tz),
         sender=fake_sender,
     )
     assert reminder_count == 1
@@ -306,3 +306,69 @@ def test_mark_washed_does_not_reschedule_past_schedules_before_today(client, db_
     assert client.get("/api/laundry/day/2026-12-03").json()["winner"]["user"]["name"] == "Bob"
     assert client.get("/api/laundry/day/2026-12-05").json()["winner"]["user"]["name"] == "Charlie"
     assert len(sent_messages) == 0
+
+
+def test_multiple_laundry_reminders_fire_and_stop_when_washed(client, db_session):
+    resp = client.post(
+        "/api/users",
+        json={
+            "name": "Alice",
+            "ntfy_topic": "family-alice",
+            "notify_reminders": [
+                {"day_offset": -1, "time": "20:00"},
+                {"day_offset": 0, "time": "07:00"},
+                {"day_offset": 0, "time": "19:00"},
+                {"day_offset": 0, "time": "21:00"},
+            ],
+        },
+    )
+    assert resp.status_code == 201
+    alice = resp.json()
+    assert len(alice["notify_reminders"]) == 4
+
+    client.post("/api/laundry/requests", json={"user_id": alice["id"], "target_date": "2026-12-25"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+
+    # 1st reminder: Day before at 20:00 (Dec 24 20:00)
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 24, 20, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert "洗衫提醒" in sent_messages[-1][1]
+
+    # 2nd reminder: Washing day morning at 07:00 (Dec 25 07:00)
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 25, 7, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert "今日洗衫" in sent_messages[-1][1]
+
+    # 3rd reminder (follow-up because still not marked washed): Dec 25 19:00
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 25, 19, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert "再次提醒" in sent_messages[-1][1]
+
+    # Alice marks Dec 25 washed at 20:00 -> 4th reminder at 21:00 must NOT fire
+    client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-25"})
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 25, 21, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+    assert len(sent_messages) == 3
