@@ -189,3 +189,30 @@ Build/host a family home-tools service deployed via **Docker Compose** covering 
 
 ## 2026-12-20 — Service Naming Update
 - Renamed the Docker Compose service and container from `app` / `home-tools-app` to **`hometool`** (and port variable `APP_PORT` -> `HOMETOOL_PORT`) in `docker-compose.yml`, `.env.example`, and `README.md`.
+
+
+---
+
+## 2026-12-20 — Always-Dark Theme, Traditional Chinese i18n & Phone-First One-Tap UI
+
+### 1. User Requirements
+1. **Always-on Dark Theme**: Permanently use the dark charcoal/slate theme matching the attached reference screenshot; no light/dark theme toggle needed.
+2. **Language Setting**: Support **Traditional Chinese (`zh-Hant`)** and **English (`en`)**, defaulting to **Traditional Chinese**.
+3. **No Top-Right User Switcher**: Remove the top-right profile switcher and blocking profile-picker wall.
+4. **Phone-First One-Tap Actions**: Make clicking easy for every family member on a phone (e.g., large per-user buttons to mark wanting to wash clothes or logging a wash directly).
+
+### 2. Implementation Summary
+- **Dark Theme (`frontend/index.html`, `frontend/src/index.css`, all components)**:
+  - Set `class="dark"` and `color-scheme: dark` with `#14171c` background, `#161a21` cards, `#262d3a` borders, and high-contrast blue/emerald action buttons; removed any theme setting.
+- **Internationalization (`frontend/src/i18n.tsx`, `frontend/src/main.tsx`, `frontend/src/components/SettingsView.tsx`, `frontend/src/App.tsx`)**:
+  - Added `LanguageProvider` and `useI18n` hook with full Traditional Chinese (default) and English translations persisted in `localStorage` (`home_tools_language`).
+  - Added a language selector in Settings (`繁體中文` / `English`) and a compact `EN / 繁中` toggle in the top header.
+- **Direct Access Without User Switcher (`frontend/src/App.tsx`)**:
+  - Removed the top-right profile switcher and deleted unused `frontend/src/components/ProfilePicker.tsx`.
+  - App now opens straight into the schedule (with an inline first-member prompt only if 0 family members exist).
+- **Phone-First Per-User Big Buttons**:
+  - **Laundry (`frontend/src/components/LaundryView.tsx`)**: Placed the selected date panel above the calendar on mobile with `<` / `>` day-step controls, large thumb-friendly per-user **"想洗衫" / "Want to Wash"** toggle buttons (`min-h-[68px]`, one tap to request, tap again to cancel), and large per-user **"標記已洗" / "Mark Washed"** emerald buttons.
+  - **Dishes (`frontend/src/components/DishesView.tsx`)**: Added large per-user 1-tap quick-log buttons on both Lunch and Dinner cards so any member can record washing today's meal in one tap.
+
+### 3. Verification
+- Verified production frontend build via `docker build --target frontend-builder .` (`tsc --noEmit && vite build` passed with exit code 0).

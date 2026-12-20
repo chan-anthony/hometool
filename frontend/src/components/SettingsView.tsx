@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Bell, Check, Plus, Save, Send, Trash2, Users } from "lucide-react";
+import { Bell, Check, Globe, Plus, Save, Send, Trash2, Users } from "lucide-react";
 import { api } from "../api/client";
+import { useI18n, type Language } from "../i18n";
 import type { AppInfo, User } from "../types";
 
 interface SettingsViewProps {
@@ -19,15 +20,6 @@ const COLOR_SWATCHES = [
   "#84cc16",
 ];
 
-const LEAD_PRESETS = [
-  { label: "At 00:00", hours: 0 },
-  { label: "3h before", hours: 3 },
-  { label: "6h before", hours: 6 },
-  { label: "12h before", hours: 12 },
-  { label: "1 day (24h)", hours: 24 },
-  { label: "2 days (48h)", hours: 48 },
-];
-
 interface UserDraft {
   name: string;
   avatar_color: string;
@@ -38,6 +30,7 @@ interface UserDraft {
 }
 
 export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
+  const { lang, setLang, t } = useI18n();
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [drafts, setDrafts] = useState<Record<number, UserDraft>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
@@ -54,6 +47,15 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
   const [newLunch, setNewLunch] = useState(true);
   const [newDinner, setNewDinner] = useState(true);
   const [adding, setAdding] = useState(false);
+
+  const leadPresets = [
+    { label: t.presetAtMidnight, hours: 0 },
+    { label: t.presetHoursBefore(3), hours: 3 },
+    { label: t.presetHoursBefore(6), hours: 6 },
+    { label: t.presetHoursBefore(12), hours: 12 },
+    { label: t.preset1Day, hours: 24 },
+    { label: t.preset2Days, hours: 48 },
+  ];
 
   useEffect(() => {
     void api.getInfo().then(setAppInfo).catch(() => {});
@@ -99,7 +101,7 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
       setSavedId(userId);
       setTimeout(() => setSavedId((curr) => (curr === userId ? null : curr)), 2000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save user");
+      setError(err instanceof Error ? err.message : t.saveUserError);
     } finally {
       setSavingId(null);
     }
@@ -108,7 +110,7 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
   async function handleTestNotification(userId: number) {
     const d = drafts[userId];
     setError(null);
-    setTestResults((prev) => ({ ...prev, [userId]: { ok: true, text: "Sending..." } }));
+    setTestResults((prev) => ({ ...prev, [userId]: { ok: true, text: t.sending } }));
     try {
       if (d) {
         await api.updateUser(userId, {
@@ -126,14 +128,14 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
         ...prev,
         [userId]: {
           ok: false,
-          text: err instanceof Error ? err.message : "Failed to send test push",
+          text: err instanceof Error ? err.message : t.testPushError,
         },
       }));
     }
   }
 
   async function handleDeleteUser(user: User) {
-    if (!window.confirm(`Delete "${user.name}" and all their laundry & dish logs?`)) {
+    if (!window.confirm(t.deleteMemberConfirm(user.name))) {
       return;
     }
     setError(null);
@@ -141,7 +143,7 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
       await api.deleteUser(user.id);
       await onRefreshUsers();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete user");
+      setError(err instanceof Error ? err.message : t.deleteUserError);
     }
   }
 
@@ -165,46 +167,80 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
       setNewDinner(true);
       await onRefreshUsers();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create member");
+      setError(err instanceof Error ? err.message : t.createUserError);
     } finally {
       setAdding(false);
     }
   }
 
+  const languageOptions: { value: Language; label: string }[] = [
+    { value: "zh-Hant", label: t.langZhHant },
+    { value: "en", label: t.langEn },
+  ];
+
   return (
-    <div className="space-y-6">
-      {/* System / ntfy Info Banner */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
-        <div className="flex items-center gap-2 mb-2">
-          <Bell className="w-4 h-4 text-blue-600" />
-          <h2 className="text-sm font-bold text-slate-900">ntfy Push &amp; Schedule Info</h2>
+    <div className="space-y-4 sm:space-y-6">
+      {/* Language Setting */}
+      <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5">
+        <div className="flex items-center gap-2 mb-1">
+          <Globe className="w-4 h-4 text-blue-400" />
+          <h2 className="text-sm font-bold text-slate-100">{t.languageTitle}</h2>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-600">
-          <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
-            <span className="block text-slate-400 font-semibold uppercase mb-0.5">
-              ntfy Server URL
+        <p className="text-xs text-slate-400 mb-3">{t.languageDesc}</p>
+        <div className="grid grid-cols-2 gap-2.5 max-w-md">
+          {languageOptions.map((opt) => {
+            const active = lang === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setLang(opt.value)}
+                className={`min-h-[48px] px-4 py-2.5 rounded-xl border-2 text-sm font-bold transition active:scale-[0.98] flex items-center justify-center gap-2 ${
+                  active
+                    ? "bg-blue-600 border-blue-400 text-white"
+                    : "bg-[#12161c] border-[#262d3a] text-slate-300 hover:border-[#374254]"
+                }`}
+              >
+                {active && <Check className="w-4 h-4" />}
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* System / ntfy Info Banner */}
+      <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5">
+        <div className="flex items-center gap-2 mb-3">
+          <Bell className="w-4 h-4 text-blue-400" />
+          <h2 className="text-sm font-bold text-slate-100">{t.ntfyInfoTitle}</h2>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-300">
+          <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3">
+            <span className="block text-slate-500 font-semibold uppercase mb-0.5">
+              {t.ntfyServerUrl}
             </span>
-            <code className="font-mono text-slate-800 break-all">
-              {appInfo?.ntfy_base_url ?? "Loading..."}
+            <code className="font-mono text-slate-200 break-all">
+              {appInfo?.ntfy_base_url ?? t.loadingEllipsis}
             </code>
           </div>
-          <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
-            <span className="block text-slate-400 font-semibold uppercase mb-0.5">
-              Server Timezone
+          <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3">
+            <span className="block text-slate-500 font-semibold uppercase mb-0.5">
+              {t.serverTimezone}
             </span>
-            <span className="font-semibold text-slate-800">{appInfo?.timezone ?? "..."}</span>
+            <span className="font-semibold text-slate-200">{appInfo?.timezone ?? "..."}</span>
           </div>
-          <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
-            <span className="block text-slate-400 font-semibold uppercase mb-0.5">
-              Washing Date Anchor
+          <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3">
+            <span className="block text-slate-500 font-semibold uppercase mb-0.5">
+              {t.washingDateAnchor}
             </span>
-            <span className="font-semibold text-slate-800">00:00 Local Time</span>
+            <span className="font-semibold text-slate-200">{t.localMidnight}</span>
           </div>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+        <div className="rounded-xl bg-red-950/60 border border-red-800/70 px-4 py-3 text-sm text-red-300">
           {error}
         </div>
       )}
@@ -212,39 +248,41 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
       {/* Add Family Member */}
       <form
         onSubmit={handleAddUser}
-        className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4"
+        className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5 space-y-4"
       >
         <div className="flex items-center gap-2">
-          <Users className="w-4 h-4 text-blue-600" />
-          <h3 className="text-base font-bold text-slate-900">Add Family Member</h3>
+          <Users className="w-4 h-4 text-blue-400" />
+          <h3 className="text-base font-bold text-slate-100">{t.addFamilyMemberTitle}</h3>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Name</label>
+            <label className="block text-xs font-semibold text-slate-400 mb-1">
+              {t.nameLabel}
+            </label>
             <input
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="e.g. Alice"
+              placeholder={t.namePlaceholder}
               required
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              ntfy Topic (subscribe in ntfy app)
+            <label className="block text-xs font-semibold text-slate-400 mb-1">
+              {t.ntfyTopicLabel}
             </label>
             <input
               type="text"
               value={newTopic}
               onChange={(e) => setNewTopic(e.target.value)}
-              placeholder="e.g. home-laundry-alice"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder={t.ntfyTopicPlaceholder}
+              className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Notify Hours Before 00:00
+            <label className="block text-xs font-semibold text-slate-400 mb-1">
+              {t.notifyLeadLabel}
             </label>
             <input
               type="number"
@@ -252,45 +290,42 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
               max={336}
               value={newLeadHours}
               onChange={(e) => setNewLeadHours(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
         </div>
 
         <div className="flex items-center justify-between flex-wrap gap-3">
-          <div className="flex items-center gap-4 text-sm">
+          <div className="flex items-center gap-4 text-sm text-slate-200">
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={newLunch}
                 onChange={(e) => setNewLunch(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600"
+                className="w-4 h-4 rounded border-[#2d3545] bg-[#11141a] accent-blue-600"
               />
-              <span>Join Lunch Dishes</span>
+              <span>{t.joinLunchDishes}</span>
             </label>
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={newDinner}
                 onChange={(e) => setNewDinner(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600"
+                className="w-4 h-4 rounded border-[#2d3545] bg-[#11141a] accent-blue-600"
               />
-              <span>Join Dinner Dishes</span>
+              <span>{t.joinDinnerDishes}</span>
             </label>
           </div>
           <button
             type="submit"
             disabled={adding || !newName.trim()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition"
+            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 transition"
           >
             <Plus className="w-4 h-4" />
-            Add Member
+            {t.addMemberSubmit}
           </button>
         </div>
-        <p className="text-xs text-slate-400">
-          New members joining an existing dish rotation automatically start at the current group
-          minimum count so they aren&apos;t stuck washing consecutively.
-        </p>
+        <p className="text-xs text-slate-500">{t.newMemberOffsetHint}</p>
       </form>
 
       {/* Member Settings Cards */}
@@ -303,24 +338,26 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
           return (
             <div
               key={u.id}
-              className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4"
+              className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5 space-y-4"
             >
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="flex items-center gap-3">
                   <div
-                    className="w-10 h-10 rounded-full text-white font-bold flex items-center justify-center"
+                    className="w-10 h-10 rounded-full text-white font-bold flex items-center justify-center shrink-0"
                     style={{ backgroundColor: d.avatar_color }}
                   >
                     {d.name.slice(0, 2).toUpperCase()}
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2 flex-wrap">
                     {COLOR_SWATCHES.map((c) => (
                       <button
                         key={c}
                         type="button"
                         onClick={() => updateDraft(u.id, { avatar_color: c })}
-                        className={`w-5 h-5 rounded-full transition ${
-                          d.avatar_color === c ? "ring-2 ring-offset-2 ring-slate-800" : ""
+                        className={`w-6 h-6 rounded-full transition ${
+                          d.avatar_color === c
+                            ? "ring-2 ring-offset-2 ring-offset-[#161a21] ring-slate-200"
+                            : ""
                         }`}
                         style={{ backgroundColor: c }}
                         aria-label={`Select color ${c}`}
@@ -334,25 +371,25 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
                     type="button"
                     disabled={savingId === u.id}
                     onClick={() => handleSaveUser(u.id)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 transition"
                   >
                     {savedId === u.id ? (
                       <>
                         <Check className="w-3.5 h-3.5" />
-                        Saved
+                        {t.saved}
                       </>
                     ) : (
                       <>
                         <Save className="w-3.5 h-3.5" />
-                        Save
+                        {t.save}
                       </>
                     )}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDeleteUser(u)}
-                    className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition"
-                    title="Delete member"
+                    className="p-2.5 rounded-xl border border-[#2b3344] text-slate-400 hover:text-red-400 hover:border-red-800/70 hover:bg-red-950/40 transition"
+                    title={t.deleteMemberTitle}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -361,42 +398,43 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Name</label>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                    {t.nameLabel}
+                  </label>
                   <input
                     type="text"
                     value={d.name}
                     onChange={(e) => updateDraft(u.id, { name: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    ntfy Topic
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                    {t.ntfyTopicShort}
                   </label>
                   <div className="flex gap-2">
                     <input
                       type="text"
                       value={d.ntfy_topic}
                       onChange={(e) => updateDraft(u.id, { ntfy_topic: e.target.value })}
-                      placeholder="e.g. home-laundry-name"
-                      className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      placeholder={t.ntfyTopicPlaceholder}
+                      className="flex-1 min-w-0 rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-600"
                     />
                     <button
                       type="button"
                       onClick={() => handleTestNotification(u.id)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
-                      title="Save topic first, then send a test push"
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#2d3545] bg-[#1b202a] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[#242b38] shrink-0 transition"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      Test
+                      {t.test}
                     </button>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Laundry Reminder (hours before 00:00)
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                    {t.laundryReminderHours}
                   </label>
                   <input
                     type="number"
@@ -406,24 +444,24 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
                     onChange={(e) =>
                       updateDraft(u.id, { notify_lead_hours: Number(e.target.value) })
                     }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100"
                   />
                 </div>
               </div>
 
               {/* Presets + Dish rotation toggles */}
-              <div className="flex items-center justify-between flex-wrap gap-3 pt-2 border-t border-slate-100">
+              <div className="flex items-center justify-between flex-wrap gap-3 pt-3 border-t border-[#222834]">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-xs text-slate-400 mr-1">Reminder presets:</span>
-                  {LEAD_PRESETS.map((p) => (
+                  <span className="text-xs text-slate-500 mr-1">{t.reminderPresets}</span>
+                  {leadPresets.map((p) => (
                     <button
                       key={p.hours}
                       type="button"
                       onClick={() => updateDraft(u.id, { notify_lead_hours: p.hours })}
-                      className={`px-2 py-1 rounded-lg text-xs font-medium border transition ${
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${
                         d.notify_lead_hours === p.hours
-                          ? "border-blue-500 bg-blue-50 text-blue-700"
-                          : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                          ? "border-blue-500 bg-blue-950/60 text-blue-300"
+                          : "border-[#262d3a] bg-[#12161c] text-slate-400 hover:text-slate-200"
                       }`}
                     >
                       {p.label}
@@ -431,7 +469,7 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
                   ))}
                 </div>
 
-                <div className="flex items-center gap-4 text-xs font-semibold text-slate-700">
+                <div className="flex items-center gap-4 text-xs font-semibold text-slate-300">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
@@ -439,8 +477,9 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
                       onChange={(e) =>
                         updateDraft(u.id, { in_lunch_rotation: e.target.checked })
                       }
+                      className="w-4 h-4 rounded accent-blue-600"
                     />
-                    <span>Lunch Dishes</span>
+                    <span>{t.lunchDishes}</span>
                   </label>
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -449,8 +488,9 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
                       onChange={(e) =>
                         updateDraft(u.id, { in_dinner_rotation: e.target.checked })
                       }
+                      className="w-4 h-4 rounded accent-blue-600"
                     />
-                    <span>Dinner Dishes</span>
+                    <span>{t.dinnerDishes}</span>
                   </label>
                 </div>
               </div>
@@ -459,8 +499,8 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
                 <div
                   className={`rounded-xl px-3 py-2 text-xs ${
                     testRes.ok
-                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                      : "bg-red-50 text-red-700 border border-red-200"
+                      ? "bg-emerald-950/60 text-emerald-300 border border-emerald-700/60"
+                      : "bg-red-950/60 text-red-300 border border-red-800/70"
                   }`}
                 >
                   {testRes.text}

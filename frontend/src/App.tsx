@@ -1,122 +1,106 @@
-import { useCallback, useEffect, useState } from "react";
-import { Home, RefreshCw, Settings, Shirt, Utensils } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Globe, Home, Plus, RefreshCw, Settings, Shirt, UserPlus, Utensils } from "lucide-react";
 import { api } from "./api/client";
 import { DishesView } from "./components/DishesView";
 import { LaundryView } from "./components/LaundryView";
-import { ProfilePicker } from "./components/ProfilePicker";
 import { SettingsView } from "./components/SettingsView";
+import { useI18n } from "./i18n";
 import type { User } from "./types";
 
 type Tab = "laundry" | "dishes" | "settings";
 
-const STORAGE_KEY = "home_tools_selected_user_id";
-
 export function App() {
+  const { lang, toggleLang, t } = useI18n();
   const [users, setUsers] = useState<User[]>([]);
-  const [selectedUserId, setSelectedUserId] = useState<number | null>(() => {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? Number(raw) : null;
-  });
   const [activeTab, setActiveTab] = useState<Tab>("laundry");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Quick onboarding when no family members exist yet
+  const [firstMemberName, setFirstMemberName] = useState("");
+  const [creatingFirst, setCreatingFirst] = useState(false);
 
   const loadUsers = useCallback(async () => {
     setError(null);
     try {
       const list = await api.listUsers();
       setUsers(list);
-      setSelectedUserId((prev) => {
-        if (prev !== null && list.some((u) => u.id === prev)) {
-          return prev;
-        }
-        return null;
-      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to connect to server");
+      setError(err instanceof Error ? err.message : t.connectError);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t.connectError]);
 
   useEffect(() => {
     void loadUsers();
   }, [loadUsers]);
 
-  function selectUser(user: User | null) {
-    if (user) {
-      window.localStorage.setItem(STORAGE_KEY, String(user.id));
-      setSelectedUserId(user.id);
-    } else {
-      window.localStorage.removeItem(STORAGE_KEY);
-      setSelectedUserId(null);
+  async function handleQuickCreateFirstUser(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = firstMemberName.trim();
+    if (!trimmed) return;
+    setCreatingFirst(true);
+    setError(null);
+    try {
+      await api.createUser({ name: trimmed });
+      setFirstMemberName("");
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.createUserError);
+    } finally {
+      setCreatingFirst(false);
     }
   }
 
-  async function handleQuickCreateUser(name: string) {
-    const created = await api.createUser({ name });
-    await loadUsers();
-    selectUser(created);
-  }
-
-  const currentUser = users.find((u) => u.id === selectedUserId) ?? null;
-
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
-        Loading Home Tools...
+      <div className="min-h-screen flex items-center justify-center bg-[#14171c] text-slate-400 text-sm">
+        {t.loadingApp}
       </div>
     );
   }
 
   if (error && users.length === 0) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
-        <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 p-6 text-center space-y-3">
-          <p className="text-red-600 font-semibold">{error}</p>
+      <div className="min-h-screen flex items-center justify-center bg-[#14171c] p-4">
+        <div className="max-w-md w-full bg-[#181c23] rounded-2xl border border-red-900/60 p-6 text-center space-y-4">
+          <p className="text-red-400 font-semibold">{error}</p>
           <button
             type="button"
             onClick={() => void loadUsers()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500 active:scale-[0.98] transition"
           >
             <RefreshCw className="w-4 h-4" />
-            Retry
+            {t.retry}
           </button>
         </div>
       </div>
     );
   }
 
-  if (!currentUser) {
-    return (
-      <ProfilePicker
-        users={users}
-        onSelect={(u) => selectUser(u)}
-        onCreateUser={handleQuickCreateUser}
-      />
-    );
-  }
-
-  const navItems: { id: Tab; label: string; icon: typeof Shirt }[] = [
-    { id: "laundry", label: "Laundry", icon: Shirt },
-    { id: "dishes", label: "Dishes", icon: Utensils },
-    { id: "settings", label: "Family & ntfy", icon: Settings },
+  const navItems: { id: Tab; label: string; mobileLabel: string; icon: typeof Shirt }[] = [
+    { id: "laundry", label: t.navLaundry, mobileLabel: t.navLaundry, icon: Shirt },
+    { id: "dishes", label: t.navDishes, mobileLabel: t.navDishes, icon: Utensils },
+    { id: "settings", label: t.navSettingsFull, mobileLabel: t.navSettings, icon: Settings },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-20 sm:pb-10">
+    <div className="min-h-screen bg-[#14171c] text-slate-100 pb-24 sm:pb-10">
       {/* Top Header */}
-      <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center">
+      <header className="sticky top-0 z-20 bg-[#12151a]/95 backdrop-blur border-b border-[#252b36]">
+        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-blue-900/40">
               <Home className="w-5 h-5" />
             </div>
-            <span className="font-bold text-slate-900 text-lg tracking-tight">Home Tools</span>
+            <span className="font-bold text-slate-100 text-lg tracking-tight truncate">
+              {t.appTitle}
+            </span>
           </div>
 
           {/* Desktop Navigation */}
-          <nav className="hidden sm:flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+          <nav className="hidden sm:flex items-center gap-1 bg-[#181c23] border border-[#252b36] p-1 rounded-xl">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -127,8 +111,8 @@ export function App() {
                   onClick={() => setActiveTab(item.id)}
                   className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition ${
                     active
-                      ? "bg-white text-blue-700 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-[#232936] text-blue-400 shadow-sm"
+                      : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -138,44 +122,67 @@ export function App() {
             })}
           </nav>
 
-          {/* Profile Switcher */}
+          {/* Compact Language Switch */}
           <button
             type="button"
-            onClick={() => selectUser(null)}
-            className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 pl-1.5 pr-3 py-1 transition"
-            title="Switch family profile"
+            onClick={toggleLang}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#2a3140] bg-[#181c23] hover:bg-[#222834] active:scale-95 px-3 py-2 text-xs font-semibold text-slate-200 transition shrink-0"
+            title={t.languageTitle}
           >
-            <span
-              className="w-7 h-7 rounded-full text-white text-xs font-bold flex items-center justify-center"
-              style={{ backgroundColor: currentUser.avatar_color }}
-            >
-              {currentUser.name.slice(0, 2).toUpperCase()}
-            </span>
-            <span className="text-sm font-semibold text-slate-800 max-w-[100px] truncate">
-              {currentUser.name}
-            </span>
-            <span className="text-[11px] text-blue-600 font-semibold">Switch</span>
+            <Globe className="w-3.5 h-3.5 text-blue-400" />
+            <span>{lang === "zh-Hant" ? "EN" : "繁中"}</span>
           </button>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="max-w-6xl mx-auto px-4 py-6">
-        {activeTab === "laundry" && <LaundryView currentUser={currentUser} users={users} />}
-        {activeTab === "dishes" && (
-          <DishesView
-            currentUser={currentUser}
-            users={users}
-            onRefreshUsers={loadUsers}
-          />
-        )}
-        {activeTab === "settings" && (
-          <SettingsView users={users} onRefreshUsers={loadUsers} />
+      <main className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
+        {users.length === 0 && activeTab !== "settings" ? (
+          <div className="max-w-lg mx-auto mt-8 bg-[#161a21] rounded-2xl border border-[#262d3a] p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-blue-600/20 border border-blue-500/30 text-blue-400 flex items-center justify-center">
+                <UserPlus className="w-6 h-6" />
+              </div>
+              <div>
+                <h1 className="text-lg font-bold text-slate-100">{t.welcomeTitle}</h1>
+                <p className="text-sm text-slate-400">{t.welcomeDesc}</p>
+              </div>
+            </div>
+            <form onSubmit={handleQuickCreateFirstUser} className="flex gap-2">
+              <input
+                type="text"
+                value={firstMemberName}
+                onChange={(e) => setFirstMemberName(e.target.value)}
+                placeholder={t.addFirstMemberPlaceholder}
+                className="flex-1 rounded-xl border border-[#2d3545] bg-[#11141a] px-4 py-3 text-base text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                disabled={creatingFirst}
+              />
+              <button
+                type="submit"
+                disabled={creatingFirst || !firstMemberName.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-500 disabled:opacity-50 transition"
+              >
+                <Plus className="w-4 h-4" />
+                {t.addMemberBtn}
+              </button>
+            </form>
+            {error && <p className="text-xs text-red-400">{error}</p>}
+          </div>
+        ) : (
+          <>
+            {activeTab === "laundry" && (
+              <LaundryView users={users} onOpenSettings={() => setActiveTab("settings")} />
+            )}
+            {activeTab === "dishes" && <DishesView users={users} />}
+            {activeTab === "settings" && (
+              <SettingsView users={users} onRefreshUsers={loadUsers} />
+            )}
+          </>
         )}
       </main>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 grid grid-cols-3">
+      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-20 bg-[#12151a]/95 backdrop-blur border-t border-[#252b36] grid grid-cols-3">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -184,12 +191,12 @@ export function App() {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-1 py-2.5 text-xs font-semibold ${
-                active ? "text-blue-600" : "text-slate-500"
+              className={`flex flex-col items-center justify-center gap-1 py-3 text-xs font-semibold transition active:bg-[#1c212b] ${
+                active ? "text-blue-400" : "text-slate-400"
               }`}
             >
               <Icon className="w-5 h-5" />
-              {item.label}
+              {item.mobileLabel}
             </button>
           );
         })}
