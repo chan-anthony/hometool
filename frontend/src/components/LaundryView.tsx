@@ -16,6 +16,7 @@ import {
 import { api } from "../api/client";
 import { useI18n } from "../i18n";
 import type { LaundryCalendarResponse, LaundryDay, User } from "../types";
+import { addDaysYMD, formatYMD, getMonthBounds, parseYMD } from "../utils/date";
 
 interface LaundryViewProps {
   users: User[];
@@ -27,24 +28,6 @@ interface LaundryViewProps {
 interface ToastState {
   message: string;
   undoRequestId?: number;
-}
-
-function formatYMD(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function parseYMD(ymd: string): Date {
-  const [y, m, d] = ymd.split("-").map(Number);
-  return new Date(y, m - 1, d);
-}
-
-function addDaysYMD(ymd: string, delta: number): string {
-  const d = parseYMD(ymd);
-  d.setDate(d.getDate() + delta);
-  return formatYMD(d);
 }
 
 function findEarliestBookableDate(days: LaundryDay[], todayStr: string): string {
@@ -64,12 +47,6 @@ function findEarliestBookableDate(days: LaundryDay[], todayStr: string): string 
     candidate = addDaysYMD(candidate, 1);
   }
   return todayStr;
-}
-
-function getMonthBounds(year: number, monthIndex: number): { start: string; end: string } {
-  const start = new Date(year, monthIndex, 1);
-  const end = new Date(year, monthIndex + 1, 0);
-  return { start: formatYMD(start), end: formatYMD(end) };
 }
 
 export function LaundryView({
@@ -121,18 +98,26 @@ export function LaundryView({
     setShowOtherWashers(false);
   }, [selectedDate]);
 
-  const loadData = useCallback(async () => {
+  const loadMonthData = useCallback(async () => {
     const { start, end } = getMonthBounds(viewYear, viewMonth);
-    const lookaheadStart = addDaysYMD(todayStr, -1);
-    const lookaheadEnd = addDaysYMD(todayStr, 45);
     setLoading(true);
     setError(null);
     try {
-      const [calRes, lookaheadRes] = await Promise.all([
-        api.getLaundryCalendar(start, end),
-        api.getLaundryCalendar(lookaheadStart, lookaheadEnd),
-      ]);
+      const calRes = await api.getLaundryCalendar(start, end);
       setCalendar(calRes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.loadLaundryError);
+    } finally {
+      setLoading(false);
+    }
+  }, [viewYear, viewMonth, t.loadLaundryError]);
+
+  const refreshEarliestDate = useCallback(async () => {
+    try {
+      const lookaheadRes = await api.getLaundryCalendar(
+        addDaysYMD(todayStr, -1),
+        addDaysYMD(todayStr, 45)
+      );
       const nextEarliest = findEarliestBookableDate(lookaheadRes.days, todayStr);
       setEarliestDate(nextEarliest);
       if (!initializedDateRef.current) {
@@ -142,16 +127,22 @@ export function LaundryView({
         setViewYear(parsed.getFullYear());
         setViewMonth(parsed.getMonth());
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t.loadLaundryError);
-    } finally {
-      setLoading(false);
+    } catch {
+      // ignore lookahead error; main calendar handles error display
     }
-  }, [viewYear, viewMonth, todayStr, t.loadLaundryError]);
+  }, [todayStr]);
+
+  const reloadAll = useCallback(async () => {
+    await Promise.all([loadMonthData(), refreshEarliestDate()]);
+  }, [loadMonthData, refreshEarliestDate]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadMonthData();
+  }, [loadMonthData]);
+
+  useEffect(() => {
+    void refreshEarliestDate();
+  }, [refreshEarliestDate]);
 
   const dayMap = useMemo(() => {
     const map = new Map<string, LaundryDay>();
@@ -175,12 +166,14 @@ export function LaundryView({
     return map;
   }, [selectedDay]);
 
-  const firstWeekday = new Date(viewYear, viewMonth, 1).getDay();
-  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-  const monthLabel = new Date(viewYear, viewMonth, 1).toLocaleString(locale, {
-    month: "long",
-    year: "numeric",
-  });
+  const { firstWeekday, daysInMonth, monthLabel } = useMemo(() => {
+    const first = new Date(viewYear, viewMonth, 1);
+    return {
+      firstWeekday: first.getDay(),
+      daysInMonth: new Date(viewYear, viewMonth + 1, 0).getDate(),
+      monthLabel: first.toLocaleString(locale, { month: "long", year: "numeric" }),
+    };
+  }, [viewYear, viewMonth, locale]);
 
   function selectDateAndSyncMonth(ymd: string, scrollOnMobile = false) {
     const parsed = parseYMD(ymd);
@@ -225,11 +218,11 @@ export function LaundryView({
     try {
       if (cand) {
         await api.cancelLaundryRequest(cand.request_id);
-        await loadData();
+        await reloadAll();
         showToast({ message: t.toastCancelled(u.name, selectedDate) });
       } else {
         await api.requestLaundryDate(u.id, selectedDate);
-        await loadData();
+        await reloadAll();
         showToast({ message: t.toastRequested(u.name, selectedDate) });
       }
     } catch (err) {
@@ -244,7 +237,7 @@ export function LaundryView({
     setError(null);
     try {
       const res = await api.markLaundryWashed(u.id, selectedDate);
-      await loadData();
+      await reloadAll();
       showToast({
         message: t.toastMarkedWashed(u.name, selectedDate),
         undoRequestId: res.winner?.request_id,
@@ -261,7 +254,7 @@ export function LaundryView({
     setError(null);
     try {
       const res = await api.unwashLaundryRequest(requestId);
-      await loadData();
+      await reloadAll();
       showToast({ message: t.toastUndone(res.target_date) });
     } catch (err) {
       setError(err instanceof Error ? err.message : t.actionFailed);

@@ -2,8 +2,8 @@
   <img src="docs/assets/logo.svg" alt="Home Tools Logo" width="72" height="72" />
   <h1>Home Tools（家庭小工具）</h1>
   <p>
-    <strong>Self-hosted, phone-first family laundry scheduler &amp; dishwashing rotation manager.</strong><br />
-    Built with FastAPI, React, Tailwind CSS, PostgreSQL, and self-hosted <code>ntfy</code> push notifications.
+    <strong>A simple, phone-friendly family web app for laundry and dishwashing.</strong><br />
+    Runs on your own server with Docker Compose and sends push alerts with <code>ntfy</code>.
   </p>
 
   <p>
@@ -12,6 +12,7 @@
     <img src="https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black" alt="React + TypeScript" />
     <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
     <img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" alt="Docker Compose" />
+    <img src="https://img.shields.io/badge/PWA-Phone%20App-6366f1" alt="PWA Phone App" />
     <img src="https://img.shields.io/badge/Language-繁體中文%20%7C%20EN-blue" alt="Traditional Chinese and English" />
   </p>
 </div>
@@ -24,11 +25,11 @@
   <table>
     <tr>
       <td align="center" valign="top">
-        <strong>Desktop Calendar View (Always-On Dark Theme)</strong><br /><br />
+        <strong>Desktop View (Dark Theme)</strong><br /><br />
         <img src="docs/assets/laundry-desktop.png" alt="Desktop Laundry Calendar" width="460" />
       </td>
       <td align="center" valign="top">
-        <strong>Phone-First Layout</strong><br /><br />
+        <strong>Phone View</strong><br /><br />
         <img src="docs/assets/laundry-mobile.png" alt="Mobile Laundry Calendar" width="240" />
       </td>
     </tr>
@@ -37,111 +38,110 @@
 
 ---
 
-## Features
+## Key Features
 
-### 👕 Laundry Scheduler（洗衣排班）
-- **One-Tap Booking & Completion**: Large thumb-friendly buttons per family member—no login screen or profile switching required.
-- **Fair Conflict Arbitration**: When multiple members want the same date, the member who has waited the **longest since their last washed date** (never washed = highest priority) automatically gets the slot.
-- **Automatic +2-Day Cascading Reschedule**: Marking a date as **Washed** enforces at least **1 rest day** (`+2 days` spacing) across consecutive upcoming schedules, automatically delaying affected appointments and pushing Traditional Chinese `ntfy` notices with the new date and days from today. Past schedules (`< today`) are never touched, and undo/re-mark is idempotent.
-- **Smart Earliest Open Date**: Automatically selects the earliest conflict-free bookable date on load, with quick **`最快可預約 (N天後)`** and **`今天`** shortcut chips.
-- **Flexible `ntfy` Reminders**: Defaults to **`07:00` on the washing day**, with 1-tap multi-select presets and custom day/time pickers for **before-day** heads-up notices and **same-day follow-up** nudges if not yet marked washed (automatically stops once marked washed).
-
-### 🍽️ Dishwashing Rotation（洗碗輪班）
-- **Separate Lunch & Dinner Tracking**: Lunch and Dinner counts and rotations are completely independent.
-- **Fair Next-Dishwasher Algorithm**:
-  1. Lowest effective wash count goes next.
-  2. Tie-breaker: longest time since last washing **the same meal**.
-- **Late-Joiner Fairness**: Joining or rejoining a meal rotation automatically sets a count offset matching the current active group minimum.
-- **One-Tap Logging**: Tap any family member's button directly on the Lunch or Dinner card to log today's wash.
-
-### 📱 Designed for Family Phones
-- **Always-On Dark Theme**: High-contrast dark charcoal palette with sharp solid colors for confirmed washes and subtle dashed pills for pending schedules.
-- **Bilingual UI**: **Traditional Chinese (`繁體中文`)** by default, with 1-tap switching to **English**.
-- **Clean 4-Tab Layout**: **洗衣 (Laundry)**, **洗碗 (Dishes)**, **紀錄 (History)**, and **設定 (Settings)**—plus a bottom **Debug Mode** toggle that reveals calculation details and `ntfy` diagnostics only when needed.
+| Feature | What It Does |
+| :--- | :--- |
+| 👕 **Laundry** | Tap to book or mark washed, fair conflict rules, auto-delay for later days, and push reminders |
+| 🍽️ **Dishes** | Counts Lunch and Dinner separately, shows who washes today, and includes a monthly calendar |
+| 🔔 **Push Alerts** | Sends Traditional Chinese `ntfy` reminders (default `07:00` on wash day, plus extra reminders) |
+| 📱 **Made for Phones** | Dark theme, big tap buttons, Traditional Chinese (default) or English, and installable as a phone app |
+| 🛠️ **Debug &amp; Backup** | Optional Debug Mode at the bottom to see how turns are picked and to download/restore JSON backups |
 
 ---
 
-## Project Structure
+### 👕 Laundry（洗衣）
+- **Fair Turn Rule**: If more than one person wants the same day, whoever waited the longest since their last wash goes first.
+- **Auto Delay With 1 Rest Day**: When someone marks a day as washed, upcoming washes stay at least 1 rest day apart (`+2 days`). Later bookings shift forward automatically, and those people get an `ntfy` alert with their new date. Old dates before today are never changed.
+- **Earliest Open Day**: Opens straight to the earliest free day you can book, with quick **`最快可預約 (N天後)`** and **`今天`** buttons.
+- **Easy Push Reminders**: By default, sends an alert at **`07:00` on your wash day**. You can also add day-before alerts or follow-up reminders if you haven't marked washed yet.
 
-```text
-home-tools/
-├── backend/                  # FastAPI backend + SQLAlchemy + pytest suite
-│   ├── app/
-│   │   ├── routers/          # REST endpoints (users, laundry, dishes)
-│   │   ├── services/         # Fairness algorithms, cascading delay & ntfy scheduler
-│   │   ├── config.py         # Environment configuration
-│   │   ├── database.py       # SQLAlchemy engine & session setup
-│   │   ├── main.py           # FastAPI app, startup schema sync & SPA serving
-│   │   ├── models.py         # ORM models
-│   │   └── schemas.py        # Pydantic request/response schemas
-│   └── tests/                # Automated pytest test suite
-├── frontend/                 # React + TypeScript + Vite + Tailwind CSS
-│   ├── public/
-│   │   └── favicon.svg       # Browser tab logo
-│   └── src/
-│       ├── api/              # Typed REST client
-│       ├── components/       # LaundryView, DishesView, HistoryView, SettingsView
-│       ├── i18n.tsx          # Traditional Chinese (default) & English dictionary
-│       └── App.tsx           # App shell, navigation & Debug Mode toggle
-├── ntfy/                     # Standalone self-hosted ntfy Docker Compose stack
-│   ├── docker-compose.yml
-│   └── README.md
-├── docs/
-│   └── assets/               # README logo & screenshots
-├── Dockerfile                # Multi-stage Node 22 + Python 3.12 production image
-├── docker-compose.yml        # Main stack (hometool + postgres:16-alpine)
-└── .env.example              # Environment variable template
-```
+### 🍽️ Dishes（洗碗）
+- **Lunch &amp; Dinner Counted Separately**: Each person can join or pause Lunch and Dinner on their own in Settings.
+- **Fair Rotation**: Whoever washed the fewest times goes first. If tied, whoever waited the longest since last washing that meal goes first. New members start at the group's lowest count so it stays fair.
+- **One Person per Meal**: Tap **`[Name] 洗完了`** to mark today, tap again to undo, or open **`其他人洗了？`** to pick someone else.
+- **Monthly Calendar**: View and edit any day's Lunch or Dinner wash right under the calendar. Deleting a past day pops up a warning first.
+
+### 📱 Easy for Everyone at Home
+- **No Login Needed**: Open the page and tap right away. Clean 3-tab layout (**洗衣**, **洗碗**, **設定**) with 10 user colors.
+- **Install on Your Phone (PWA)**: Add to your phone home screen on Android Chrome or iOS Safari to open full-screen with no URL bar.
+- **Server Timezone**: Always uses the server's timezone (`TZ`), even when someone is traveling.
+- **Debug &amp; Backup**: Turn on **Debug 模式** at the bottom to see why someone was picked, check `ntfy` info, or **download / restore** a full JSON backup.
 
 ---
 
 ## Quick Start (Docker Compose)
 
-### 1. Start Self-Hosted `ntfy` *(Optional Separate Stack)*
+### 1. Start `ntfy` *(Optional — for Push Alerts)*
 ```bash
 cd ntfy
 docker compose up -d
 cd ..
 ```
 
-### 2. Configure & Launch Home Tools (`hometool` + `postgres`)
+### 2. Start Home Tools
 ```bash
 cp .env.example .env
-# Edit .env if needed (TZ, NTFY_BASE_URL, ports, credentials)
+# Edit .env if you want to change the port, timezone, or ntfy URL
 docker compose up -d --build
 ```
 
-Open **`http://<your-server-ip>:8080`** on your phone or browser.  
-Interactive OpenAPI / Swagger docs are available at **`http://<your-server-ip>:8080/docs`**.
+Open **`http://<your-server-ip>:8085`** on your phone or computer.  
+API docs are at **`http://<your-server-ip>:8085/docs`**.
 
 ---
 
-## Configuration (`.env`)
+## Settings in `.env`
 
-| Variable | Default | Description |
+| Setting | Default | What It Means |
 | :--- | :--- | :--- |
-| `HOMETOOL_PORT` | `8085` | Host port exposing the web UI and REST API |
-| `TZ` | `Asia/Hong_Kong` | Local timezone used for calendar dates and `ntfy` reminder times |
-| `POSTGRES_USER` | `hometools` | PostgreSQL username |
-| `POSTGRES_PASSWORD` | `hometools` | PostgreSQL password |
-| `POSTGRES_DB` | `hometools` | PostgreSQL database name |
-| `NTFY_BASE_URL` | `http://host.docker.internal:8090` | Base URL of your self-hosted `ntfy` instance (or `https://ntfy.sh`) |
-| `NTFY_TOKEN` | *(empty)* | Optional Bearer token if your `ntfy` server requires auth |
-| `NOTIFICATION_POLL_SECONDS` | `60` | Background reminder check interval in seconds |
+| `HOMETOOL_PORT` | `8085` | Port for the web app |
+| `TZ` | `Asia/Hong_Kong` | Timezone for dates and reminders |
+| `POSTGRES_USER` | `hometools` | Database username |
+| `POSTGRES_PASSWORD` | `hometools` | Database password |
+| `POSTGRES_DB` | `hometools` | Database name |
+| `NTFY_BASE_URL` | `http://host.docker.internal:8090` | Your `ntfy` server address (or `https://ntfy.sh`) |
+| `NTFY_TOKEN` | *(empty)* | Optional password token for `ntfy` |
+| `NOTIFICATION_POLL_SECONDS` | `60` | How often (in seconds) to check for due reminders |
 
 ---
 
-## Running Tests
+## Folder Structure
 
-Run the automated backend `pytest` suite inside the running container:
-
-```bash
-docker compose exec hometool pytest -v
+```text
+home-tools/
+├── backend/                  # Python FastAPI server + tests (24 tests)
+│   ├── app/
+│   │   ├── routers/          # API routes (users, laundry, dishes, backup)
+│   │   ├── services/         # Rules for laundry, dishes, and ntfy alerts
+│   │   ├── main.py           # App startup and web file serving
+│   │   ├── models.py         # Database tables
+│   │   └── schemas.py        # Request and response formats
+│   └── tests/                # Automated tests
+├── frontend/                 # React + TypeScript + Tailwind web UI
+│   ├── public/               # App icons, PWA manifest, service worker
+│   └── src/
+│       ├── api/              # API helper
+│       ├── components/       # Laundry, Dishes, Settings, ConfirmModal
+│       ├── utils/            # Date helpers
+│       ├── i18n.tsx          # Traditional Chinese & English text
+│       └── App.tsx           # Main 3-tab layout & Debug Mode switch
+├── ntfy/                     # Separate Docker Compose setup for ntfy
+├── docs/assets/              # Logo and screenshots for README
+├── Dockerfile                # Builds both frontend and backend
+├── docker-compose.yml        # Runs hometool + postgres
+└── .env.example              # Example settings file
 ```
 
-Or locally with Python 3.12:
+---
+
+## Run Tests
 
 ```bash
+# Inside Docker
+docker compose exec hometool pytest -v
+
+# Or locally with Python 3.12
 cd backend
 pip install -r requirements.txt
 pytest -v
@@ -149,9 +149,9 @@ pytest -v
 
 ---
 
-## Home Assistant Integration
+## Home Assistant (Optional)
 
-All state is exposed over clean JSON REST endpoints (documented at `/docs`), making it easy to wire up Home Assistant `rest` sensors or embed the app as a sidebar panel:
+All data is available as JSON (`/docs`), so you can read it in Home Assistant with `rest` sensors:
 
-- `GET /api/dishes/overview` → `lunch.next_dishwasher.user.name`, `dinner.next_dishwasher.user.name`
-- `GET /api/laundry/day/YYYY-MM-DD` → `winner.user.name`, `state`, `has_conflict`
+- `GET /api/dishes/overview` → who washes Lunch and Dinner today
+- `GET /api/laundry/day/YYYY-MM-DD` → who washes clothes on a given date

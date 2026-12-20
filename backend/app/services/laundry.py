@@ -242,15 +242,11 @@ def _sort_by_priority(
     ref_date: date,
     washed_dates_by_user: dict[int, list[date]],
 ) -> list[LaundryRequest]:
-    return sorted(
-        reqs,
-        key=lambda r: (
-            0 if _prev_washed_before(washed_dates_by_user.get(r.user_id, []), ref_date) is None else 1,
-            _prev_washed_before(washed_dates_by_user.get(r.user_id, []), ref_date) or date.min,
-            _to_utc(r.created_at),
-            r.id,
-        ),
-    )
+    def _key(r: LaundryRequest):
+        prev_d = _prev_washed_before(washed_dates_by_user.get(r.user_id, []), ref_date)
+        return (0 if prev_d is None else 1, prev_d or date.min, _to_utc(r.created_at), r.id)
+
+    return sorted(reqs, key=_key)
 
 
 def _delay_pending_schedules_after_wash(
@@ -391,7 +387,7 @@ def mark_laundry_washed(
 
         sender_fn = notification_sender or send_ntfy_message
         for moved_req, old_date, new_date in rescheduled:
-            affected_user = db.get(User, moved_req.user_id)
+            affected_user = moved_req.user or db.get(User, moved_req.user_id)
             if affected_user is not None:
                 send_laundry_rescheduled_notification(
                     db=db,

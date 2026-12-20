@@ -6,22 +6,16 @@ import { LaundryView } from "./components/LaundryView";
 import { SettingsView } from "./components/SettingsView";
 import { useI18n } from "./i18n";
 import type { User } from "./types";
+import { formatYMD } from "./utils/date";
 
 type Tab = "laundry" | "dishes" | "settings";
 
 const DEBUG_STORAGE_KEY = "home_tools_debug_mode";
 
-function getFallbackLocalToday(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
-}
-
 export function App() {
   const { lang, toggleLang, t } = useI18n();
   const [users, setUsers] = useState<User[]>([]);
-  const [serverToday, setServerToday] = useState<string>(getFallbackLocalToday);
+  const [serverToday, setServerToday] = useState<string>(() => formatYMD(new Date()));
   const [activeTab, setActiveTab] = useState<Tab>("laundry");
   const [debugMode, setDebugMode] = useState<boolean>(() => {
     return window.localStorage.getItem(DEBUG_STORAGE_KEY) === "true";

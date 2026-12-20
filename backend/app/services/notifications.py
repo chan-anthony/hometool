@@ -138,12 +138,37 @@ def check_and_send_due_laundry_notifications(
     end_date = today + timedelta(days=14)
     calendar = get_laundry_calendar(db, today, end_date)
 
-    sent_count = 0
-    for day in calendar.days:
-        if day.state != "scheduled" or day.winner is None:
-            continue
+    scheduled_days = [d for d in calendar.days if d.state == "scheduled" and d.winner is not None]
+    if not scheduled_days:
+        return 0
 
-        winner_user = db.get(User, day.winner.user.id)
+    # Batch-load winner users and already-sent notifications to avoid N+1 queries
+    winner_ids = {d.winner.user.id for d in scheduled_days if d.winner is not None}
+    users_by_id = {
+        u.id: u
+        for u in db.scalars(select(User).where(User.id.in_(winner_ids))).all()
+    }
+    sent_keys = set(
+        db.execute(
+            select(
+                LaundryNotification.target_date,
+                LaundryNotification.user_id,
+                LaundryNotification.lead_hours,
+            ).where(
+                LaundryNotification.target_date >= today,
+                LaundryNotification.target_date <= end_date,
+                LaundryNotification.user_id.in_(winner_ids),
+                LaundryNotification.status == "sent",
+            )
+        ).all()
+    )
+
+    sent_count = 0
+    pending_records: list[LaundryNotification] = []
+
+    for day in scheduled_days:
+        assert day.winner is not None
+        winner_user = users_by_id.get(day.winner.user.id)
         if winner_user is None or not winner_user.ntfy_topic:
             continue
 
@@ -187,15 +212,8 @@ def check_and_send_due_laundry_notifications(
             if not (trigger_dt <= now_local < slot_window_end):
                 continue
 
-            already_sent = db.scalar(
-                select(LaundryNotification).where(
-                    LaundryNotification.target_date == day.target_date,
-                    LaundryNotification.user_id == winner_user.id,
-                    LaundryNotification.lead_hours == slot_key,
-                    LaundryNotification.status == "sent",
-                )
-            )
-            if already_sent is not None:
+            notif_key = (day.target_date, winner_user.id, slot_key)
+            if notif_key in sent_keys:
                 continue
 
             if day_offset < 0:
@@ -222,19 +240,20 @@ def check_and_send_due_laundry_notifications(
                 message=body,
             )
 
-            record = LaundryNotification(
-                target_date=day.target_date,
-                user_id=winner_user.id,
-                lead_hours=slot_key,
-                topic=winner_user.ntfy_topic,
-                status="sent" if ok else "failed",
-                error_message=None if ok else detail,
-                sent_at=utc_now(),
+            pending_records.append(
+                LaundryNotification(
+                    target_date=day.target_date,
+                    user_id=winner_user.id,
+                    lead_hours=slot_key,
+                    topic=winner_user.ntfy_topic,
+                    status="sent" if ok else "failed",
+                    error_message=None if ok else detail,
+                    sent_at=utc_now(),
+                )
             )
-            db.add(record)
-            db.commit()
 
             if ok:
+                sent_keys.add(notif_key)
                 sent_count += 1
                 logger.info(
                     "Sent laundry reminder (offset=%sd %s) to %s for %s",
@@ -252,5 +271,9 @@ def check_and_send_due_laundry_notifications(
                     day.target_date,
                     detail,
                 )
+
+    if pending_records:
+        db.add_all(pending_records)
+        db.commit()
 
     return sent_count

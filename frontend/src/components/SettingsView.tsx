@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
-  AlertTriangle,
   Bell,
   Check,
   Database,
@@ -17,6 +16,7 @@ import {
 import { api } from "../api/client";
 import { useI18n, type Language } from "../i18n";
 import type { AppInfo, NotifyReminderSlot, User } from "../types";
+import { ConfirmModal } from "./ConfirmModal";
 
 interface SettingsViewProps {
   users: User[];
@@ -788,94 +788,34 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
 
       {/* Restore Backup Confirmation Modal */}
       {pendingRestorePayload && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-          onClick={() => !backupBusy && setPendingRestorePayload(null)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl bg-[#181c24] border border-[#2d3546] p-5 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-950/80 border border-amber-700/70 text-amber-400 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-base font-bold text-slate-100">{t.restoreModalTitle}</h3>
-                <p className="text-sm text-slate-300 mt-1 leading-relaxed">
-                  {t.restoreModalConfirm(
-                    pendingRestorePayload.users,
-                    pendingRestorePayload.laundry,
-                    pendingRestorePayload.dishes
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
-                disabled={backupBusy}
-                onClick={() => setPendingRestorePayload(null)}
-                className="min-h-[46px] rounded-xl border border-[#2d3546] bg-[#12161c] hover:bg-[#1e2430] text-sm font-semibold text-slate-200 disabled:opacity-50 transition"
-              >
-                {t.cancelBtn}
-              </button>
-              <button
-                type="button"
-                disabled={backupBusy}
-                onClick={() => void handleConfirmRestore()}
-                className="min-h-[46px] rounded-xl bg-amber-600 hover:bg-amber-500 text-sm font-bold text-white disabled:opacity-50 active:scale-[0.98] transition"
-              >
-                {backupBusy ? t.restoringBackupBtn : t.confirmRestoreBtn}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmModal
+          title={t.restoreModalTitle}
+          message={t.restoreModalConfirm(
+            pendingRestorePayload.users,
+            pendingRestorePayload.laundry,
+            pendingRestorePayload.dishes
+          )}
+          cancelLabel={t.cancelBtn}
+          confirmLabel={backupBusy ? t.restoringBackupBtn : t.confirmRestoreBtn}
+          busy={backupBusy}
+          tone="warning"
+          onCancel={() => setPendingRestorePayload(null)}
+          onConfirm={() => void handleConfirmRestore()}
+        />
       )}
 
       {/* Delete Confirmation Modal */}
       {pendingDeleteUser && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-          onClick={() => !deleting && setPendingDeleteUser(null)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl bg-[#181c24] border border-[#2d3546] p-5 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-red-950/80 border border-red-800/70 text-red-400 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-base font-bold text-slate-100">{t.deleteMemberTitle}</h3>
-                <p className="text-sm text-slate-300 mt-1 leading-relaxed">
-                  {t.deleteMemberConfirm(pendingDeleteUser.name)}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setPendingDeleteUser(null)}
-                className="min-h-[46px] rounded-xl border border-[#2d3546] bg-[#12161c] hover:bg-[#1e2430] text-sm font-semibold text-slate-200 disabled:opacity-50 transition"
-              >
-                {t.cancelBtn}
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void handleConfirmDeleteUser()}
-                className="min-h-[46px] rounded-xl bg-red-600 hover:bg-red-500 text-sm font-bold text-white disabled:opacity-50 active:scale-[0.98] transition"
-              >
-                {deleting ? t.deletingBtn : t.confirmDeleteBtn}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmModal
+          title={t.deleteMemberTitle}
+          message={t.deleteMemberConfirm(pendingDeleteUser.name)}
+          cancelLabel={t.cancelBtn}
+          confirmLabel={deleting ? t.deletingBtn : t.confirmDeleteBtn}
+          busy={deleting}
+          tone="danger"
+          onCancel={() => setPendingDeleteUser(null)}
+          onConfirm={() => void handleConfirmDeleteUser()}
+        />
       )}
     </div>
   );
