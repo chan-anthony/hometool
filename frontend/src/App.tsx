@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Bug, Globe, History, Home, Plus, RefreshCw, Settings, Shirt, UserPlus, Utensils } from "lucide-react";
+import { Bug, Globe, Home, Plus, RefreshCw, Settings, Shirt, UserPlus, Utensils } from "lucide-react";
 import { api } from "./api/client";
 import { DishesView } from "./components/DishesView";
-import { HistoryView } from "./components/HistoryView";
 import { LaundryView } from "./components/LaundryView";
 import { SettingsView } from "./components/SettingsView";
 import { useI18n } from "./i18n";
 import type { User } from "./types";
 
-type Tab = "laundry" | "dishes" | "history" | "settings";
+type Tab = "laundry" | "dishes" | "settings";
 
 const DEBUG_STORAGE_KEY = "home_tools_debug_mode";
 
@@ -96,7 +95,6 @@ export function App() {
   const navItems: { id: Tab; label: string; mobileLabel: string; icon: typeof Shirt }[] = [
     { id: "laundry", label: t.navLaundry, mobileLabel: t.navLaundry, icon: Shirt },
     { id: "dishes", label: t.navDishes, mobileLabel: t.navDishes, icon: Utensils },
-    { id: "history", label: t.navHistory, mobileLabel: t.navHistory, icon: History },
     { id: "settings", label: t.navSettingsFull, mobileLabel: t.navSettings, icon: Settings },
   ];
 
@@ -192,8 +190,7 @@ export function App() {
                 onOpenSettings={() => setActiveTab("settings")}
               />
             )}
-            {activeTab === "dishes" && <DishesView users={users} />}
-            {activeTab === "history" && <HistoryView />}
+            {activeTab === "dishes" && <DishesView users={users} debugMode={debugMode} />}
             {activeTab === "settings" && (
               <SettingsView
                 users={users}
@@ -225,7 +222,7 @@ export function App() {
       </main>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-20 bg-[#12151a]/95 backdrop-blur border-t border-[#252b36] grid grid-cols-4">
+      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-20 bg-[#12151a]/95 backdrop-blur border-t border-[#252b36] grid grid-cols-3">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;

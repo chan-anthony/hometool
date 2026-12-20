@@ -108,10 +108,16 @@ export const api = {
 
   // Dishes
   getDishOverview: () => request<DishOverviewResponse>("/api/dishes/overview"),
-  getDishLogs: (mealType?: MealType, limit = 50) => {
+  getDishLogs: (mealType?: MealType, limit = 50, startDate?: string, endDate?: string) => {
     const params = new URLSearchParams({ limit: String(limit) });
     if (mealType) {
       params.set("meal_type", mealType);
+    }
+    if (startDate) {
+      params.set("start_date", startDate);
+    }
+    if (endDate) {
+      params.set("end_date", endDate);
     }
     return request<DishLog[]>(`/api/dishes/logs?${params.toString()}`);
   },

@@ -4,6 +4,14 @@ import App from "./App";
 import { LanguageProvider } from "./i18n";
 import "./index.css";
 
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // Ignore registration failures on non-HTTPS LAN origins
+    });
+  });
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <LanguageProvider>

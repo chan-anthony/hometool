@@ -9,7 +9,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Crown,
   RotateCcw,
   Shirt,
   X,
@@ -410,27 +409,22 @@ export function LaundryView({ users, debugMode, onOpenSettings }: LaundryViewPro
               </div>
             ) : scheduledWinner ? (
               <div className="rounded-2xl bg-blue-950/40 border border-blue-500/40 p-3.5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="w-10 h-10 rounded-full text-white text-sm font-bold flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: scheduledWinner.user.avatar_color }}
-                    >
-                      {scheduledWinner.user.name.slice(0, 2).toUpperCase()}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-blue-300 flex items-center gap-1">
-                        <Crown className="w-3.5 h-3.5" />
-                        {t.shouldWashLabel}
-                      </p>
-                      <p className="text-lg font-extrabold text-white truncate">
-                        {scheduledWinner.user.name}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full bg-blue-600 text-white text-xs font-bold shrink-0">
-                    {t.priorityWinnerHint}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-10 h-10 rounded-full text-white text-sm font-bold flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: scheduledWinner.user.avatar_color }}
+                  >
+                    {scheduledWinner.user.name.slice(0, 2).toUpperCase()}
                   </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-blue-300 flex items-center gap-1">
+                      <Shirt className="w-3.5 h-3.5" />
+                      {t.shouldWashLabel}
+                    </p>
+                    <p className="text-lg font-extrabold text-white truncate">
+                      {scheduledWinner.user.name}
+                    </p>
+                  </div>
                 </div>
 
                 {/* Single Primary Outlined Button for the Scheduled Winner */}

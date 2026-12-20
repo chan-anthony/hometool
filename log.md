@@ -99,3 +99,31 @@ A simple self-hosted family app running in **Docker Compose** with two tools:
 ### Verification
 - Frontend production build (`tsc --noEmit && vite build`): passed.
 - Backend `pytest -v` in Docker: **12/12 passed**.
+
+
+---
+
+## 2026-12-21 — Dishwashing Calendar, Simpler Dishes UX & Android PWA Support
+
+### Changes Made
+- **One Washer per Meal per Day**:
+  - Backend now allows only 1 person per `(date, meal)` for Lunch or Dinner; tapping someone else replaces the selection, and tapping the same person again removes it.
+- **Cleaner Dishes Tab**:
+  - Changed「下一位洗碗」to「今日負責洗碗」and removed the count/last-washed line from the hero card.
+  - Replaced bright orange Lunch background with a calmer dark charcoal + warm amber tint.
+  - Replaced trophy/crown icons with fork-and-knife (Dishes) and shirt (Laundry) icons, and removed the blue「優先」badge in Laundry.
+  - Filtered Lunch/Dinner buttons so each meal only shows members who joined that meal in Settings.
+  - Added a primary **`[Name] 洗完了`** button inside the hero card, a collapsible **`其他人洗了？`** drawer, and a confirmation toast with 1-tap **Undo**.
+- **Dishwashing Calendar & Removed History Tab**:
+  - Removed the separate **History** tab (back to 3 tabs: Laundry, Dishes, Settings) and removed the separate manual dish form.
+  - Added a phone-friendly monthly Dishwashing Calendar at the bottom of the Dishes tab with inline 1-tap Lunch/Dinner editing for any date.
+  - Added optional `start_date` and `end_date` filters to `GET /api/dishes/logs`.
+- **Plain-Language Debug Sections**:
+  - Added a Dishes Debug section (shown when bottom Debug Mode is ON) explaining why today's dishwasher was picked.
+  - Rewrote both Laundry and Dishes debug descriptions in simple, everyday language.
+- **Android Chrome Standalone App (PWA)**:
+  - Added `manifest.webmanifest` (`display: standalone`), `icon-192.png`, `icon-512.png`, and `sw.js` so Android Chrome can install the app without showing the URL bar.
+
+### Verification
+- Frontend production build (`tsc --noEmit && vite build`): passed.
+- Backend `pytest -v` in Docker: **13/13 passed**.

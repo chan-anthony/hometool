@@ -167,19 +167,6 @@ class DishRotationMemberOut(BaseModel):
     is_next: bool
 
 
-class DishMealStatusOut(BaseModel):
-    meal_type: MealType
-    next_dishwasher: Optional[DishRotationMemberOut]
-    leaderboard: list[DishRotationMemberOut]
-    today_logged_by: list[UserSummary]
-
-
-class DishOverviewResponse(BaseModel):
-    today: date
-    lunch: DishMealStatusOut
-    dinner: DishMealStatusOut
-
-
 class DishLogOut(BaseModel):
     id: int
     user: UserSummary
@@ -187,6 +174,20 @@ class DishLogOut(BaseModel):
     meal_type: MealType
     note: Optional[str]
     created_at: datetime
+
+
+class DishMealStatusOut(BaseModel):
+    meal_type: MealType
+    next_dishwasher: Optional[DishRotationMemberOut]
+    leaderboard: list[DishRotationMemberOut]
+    today_logged_by: list[UserSummary]
+    today_log: Optional[DishLogOut] = None
+
+
+class DishOverviewResponse(BaseModel):
+    today: date
+    lunch: DishMealStatusOut
+    dinner: DishMealStatusOut
 
 
 # ---------- Notification Schemas ----------

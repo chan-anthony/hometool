@@ -108,3 +108,30 @@ def test_dishes_leave_and_rejoin_matches_minimum(client):
     assert board[0]["effective_count"] == 5
     assert board[1]["user"]["name"] == "Alice"
     assert board[1]["effective_count"] == 5
+
+
+def test_dishes_only_one_person_per_meal_per_day_and_deselect(client):
+    alice = _create_user(client, "Alice")
+    bob = _create_user(client, "Bob")
+
+    overview_initial = client.get("/api/dishes/overview").json()
+    today = overview_initial["today"]
+
+    # Alice washes today's lunch
+    _log_dish(client, alice["id"], today, "lunch")
+    ov1 = client.get("/api/dishes/overview").json()
+    assert len(ov1["lunch"]["today_logged_by"]) == 1
+    assert ov1["lunch"]["today_log"]["user"]["name"] == "Alice"
+
+    # Bob is selected for today's lunch instead -> replaces Alice (still only 1 person)
+    _log_dish(client, bob["id"], today, "lunch")
+    ov2 = client.get("/api/dishes/overview").json()
+    assert len(ov2["lunch"]["today_logged_by"]) == 1
+    assert ov2["lunch"]["today_log"]["user"]["name"] == "Bob"
+
+    # Deselect Bob by deleting today_log.id
+    log_id = ov2["lunch"]["today_log"]["id"]
+    assert client.delete(f"/api/dishes/logs/{log_id}").status_code == 200
+    ov3 = client.get("/api/dishes/overview").json()
+    assert ov3["lunch"]["today_log"] is None
+    assert ov3["lunch"]["today_logged_by"] == []

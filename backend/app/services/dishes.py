@@ -145,16 +145,29 @@ def get_meal_status(db: Session, meal_type: MealType, today: date) -> DishMealSt
             select(DishLog)
             .options(joinedload(DishLog.user))
             .where(DishLog.wash_date == today, DishLog.meal_type == meal_type)
-            .order_by(DishLog.created_at.asc())
+            .order_by(DishLog.created_at.desc())
         ).all()
     )
     today_users = [UserSummary.model_validate(log.user) for log in today_logs if log.user is not None]
+    primary_today_log = (
+        DishLogOut(
+            id=today_logs[0].id,
+            user=UserSummary.model_validate(today_logs[0].user),
+            wash_date=today_logs[0].wash_date,
+            meal_type=today_logs[0].meal_type,  # type: ignore[arg-type]
+            note=today_logs[0].note,
+            created_at=today_logs[0].created_at,
+        )
+        if today_logs and today_logs[0].user is not None
+        else None
+    )
 
     return DishMealStatusOut(
         meal_type=meal_type,
         next_dishwasher=leaderboard[0] if leaderboard else None,
         leaderboard=leaderboard,
         today_logged_by=today_users,
+        today_log=primary_today_log,
     )
 
 
@@ -170,15 +183,21 @@ def list_dish_logs(
     db: Session,
     meal_type: Optional[MealType] = None,
     limit: int = 50,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
 ) -> list[DishLogOut]:
     stmt = (
         select(DishLog)
         .options(joinedload(DishLog.user))
         .order_by(DishLog.wash_date.desc(), DishLog.created_at.desc())
-        .limit(limit)
     )
     if meal_type is not None:
         stmt = stmt.where(DishLog.meal_type == meal_type)
+    if start_date is not None:
+        stmt = stmt.where(DishLog.wash_date >= start_date)
+    if end_date is not None:
+        stmt = stmt.where(DishLog.wash_date <= end_date)
+    stmt = stmt.limit(limit)
 
     logs = list(db.scalars(stmt).all())
     return [

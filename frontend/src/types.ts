@@ -74,6 +74,7 @@ export interface DishMealStatus {
   next_dishwasher: DishRotationMember | null;
   leaderboard: DishRotationMember[];
   today_logged_by: UserSummary[];
+  today_log: DishLog | null;
 }
 
 export interface DishOverviewResponse {
