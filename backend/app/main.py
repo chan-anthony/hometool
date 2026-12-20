@@ -1,0 +1,125 @@
+import asyncio
+import logging
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.config import get_settings
+from app.database import Base, SessionLocal, engine
+from app.routers import dishes, laundry, users
+from app.schemas import AppInfoResponse
+from app.services.notifications import check_and_send_due_laundry_notifications
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+async def _notification_loop() -> None:
+    settings = get_settings()
+    interval = max(settings.notification_poll_seconds, 15)
+    logger.info("Starting laundry notification loop (every %ss, TZ=%s)", interval, settings.tz)
+    while True:
+        try:
+            with SessionLocal() as db:
+                await asyncio.to_thread(check_and_send_due_laundry_notifications, db)
+        except Exception:
+            logger.exception("Error while checking due laundry notifications")
+        await asyncio.sleep(interval)
+
+
+def _init_db_with_retry(max_attempts: int = 10, delay_seconds: float = 1.5) -> None:
+    for attempt in range(1, max_attempts + 1):
+        try:
+            Base.metadata.create_all(bind=engine)
+            return
+        except Exception as exc:
+            if attempt == max_attempts:
+                raise
+            logger.warning("Database not ready (attempt %d/%d): %s", attempt, max_attempts, exc)
+            time.sleep(delay_seconds)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    _init_db_with_retry()
+    settings = get_settings()
+    task = None
+    if settings.enable_scheduler:
+        task = asyncio.create_task(_notification_loop())
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+
+app = FastAPI(
+    title="Home Tools API",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(users.router)
+app.include_router(laundry.router)
+app.include_router(dishes.router)
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/api/info", response_model=AppInfoResponse)
+def app_info() -> AppInfoResponse:
+    settings = get_settings()
+    now_local = datetime.now(settings.zoneinfo)
+    return AppInfoResponse(
+        timezone=settings.tz,
+        ntfy_base_url=settings.ntfy_base_url,
+        current_local_time=now_local.isoformat(timespec="seconds"),
+    )
+
+
+# Serve built React frontend in production if present
+_frontend_dir = Path(get_settings().frontend_dist_dir)
+if _frontend_dir.is_dir():
+    _assets_dir = _frontend_dir / "assets"
+    if _assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}")
+    def serve_spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API endpoint not found")
+        requested = (_frontend_dir / full_path).resolve()
+        try:
+            requested.relative_to(_frontend_dir.resolve())
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="Not found") from exc
+        if requested.is_file():
+            return FileResponse(str(requested))
+        index_file = _frontend_dir / "index.html"
+        if index_file.is_file():
+            return FileResponse(str(index_file))
+        raise HTTPException(status_code=404, detail="Frontend not built")

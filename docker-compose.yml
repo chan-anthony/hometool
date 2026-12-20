@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: home-tools-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hometools}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hometools}
+      POSTGRES_DB: ${POSTGRES_DB:-hometools}
+      TZ: ${TZ:-Asia/Hong_Kong}
+    volumes:
+      - ./postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hometools} -d ${POSTGRES_DB:-hometools}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hometool:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hometool
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${HOMETOOL_PORT:-8080}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-hometools}:${POSTGRES_PASSWORD:-hometools}@postgres:5432/${POSTGRES_DB:-hometools}
+      TZ: ${TZ:-Asia/Hong_Kong}
+      # Point to your standalone self-hosted ntfy service (see ntfy/docker-compose.yml)
+      NTFY_BASE_URL: ${NTFY_BASE_URL:-http://host.docker.internal:8090}
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
+      NOTIFICATION_POLL_SECONDS: ${NOTIFICATION_POLL_SECONDS:-60}
