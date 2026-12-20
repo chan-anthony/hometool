@@ -44,7 +44,7 @@ def test_laundry_conflict_longest_time_since_last_wash_wins(client):
     assert day["candidates"][1]["user"]["name"] == "Bob"
     assert day["candidates"][1]["status"] == "waitlisted"
 
-    # Now Alice washes on Dec 22 -> Dec 25 dynamically flips to Bob (Dec 10 < Dec 22)
+    # Now Alice washes on Dec 22 -> Dec 25 is >= Dec 24 (not blocked), so Dec 25 stays and flips to Bob
     assert client.post(
         "/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-22"}
     ).status_code == 200
@@ -111,12 +111,198 @@ def test_laundry_notification_anchored_at_midnight_and_deduplicated(client, db_s
     assert count == 0
     assert len(sent_messages) == 1
 
-    # If Alice washes on Dec 24, Bob becomes winner for Dec 25 and gets notified
+    # If Alice washes on Dec 24, pending Dec 25 requests delay: Bob gets Dec 26, Alice gets Dec 27
     client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-24"})
     count = check_and_send_due_laundry_notifications(
         db_session,
-        now_local=datetime(2026, 12, 24, 13, 0, tzinfo=tz),
+        now_local=datetime(2026, 12, 25, 13, 0, tzinfo=tz),
         sender=fake_sender,
     )
     assert count == 1
     assert sent_messages[1][0] == "family-bob"
+
+
+def test_mark_washed_delays_following_schedules_and_pushes_ntfy(client, db_session):
+    from datetime import date
+    from app.services.laundry import mark_laundry_washed
+
+    alice = _create_user(client, "Alice", ntfy_topic="family-alice")
+    bob = _create_user(client, "Bob", ntfy_topic="family-bob")
+    charlie = _create_user(client, "Charlie", ntfy_topic="family-charlie")
+    dave = _create_user(client, "Dave", ntfy_topic="family-dave")
+
+    # Alice & Bob both request Dec 20; Charlie requests Dec 21; Dave requests Dec 22
+    client.post("/api/laundry/requests", json={"user_id": alice["id"], "target_date": "2026-12-20"})
+    client.post("/api/laundry/requests", json={"user_id": bob["id"], "target_date": "2026-12-20"})
+    client.post("/api/laundry/requests", json={"user_id": charlie["id"], "target_date": "2026-12-21"})
+    client.post("/api/laundry/requests", json={"user_id": dave["id"], "target_date": "2026-12-22"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    # Alice marks Dec 20 washed (blocks Dec 20 & Dec 21, enforces +2d spacing between consecutive washes)
+    # -> Bob (Dec 20) moves to Dec 22, Charlie (Dec 21) -> Dec 24, Dave (Dec 22) -> Dec 26
+    mark_laundry_washed(
+        db_session,
+        user_id=alice["id"],
+        target_date=date(2026, 12, 20),
+        notification_sender=fake_sender,
+        today=date(2026, 12, 20),
+    )
+
+    d20 = client.get("/api/laundry/day/2026-12-20").json()
+    d21 = client.get("/api/laundry/day/2026-12-21").json()
+    d22 = client.get("/api/laundry/day/2026-12-22").json()
+    d23 = client.get("/api/laundry/day/2026-12-23").json()
+    d24 = client.get("/api/laundry/day/2026-12-24").json()
+    d25 = client.get("/api/laundry/day/2026-12-25").json()
+    d26 = client.get("/api/laundry/day/2026-12-26").json()
+
+    assert d20["state"] == "washed"
+    assert d20["winner"]["user"]["name"] == "Alice"
+    assert len(d20["candidates"]) == 1
+    assert d21["state"] == "open"
+
+    assert d22["state"] == "scheduled"
+    assert d22["winner"]["user"]["name"] == "Bob"
+    assert d23["state"] == "open"
+
+    assert d24["state"] == "scheduled"
+    assert d24["winner"]["user"]["name"] == "Charlie"
+    assert d25["state"] == "open"
+
+    assert d26["state"] == "scheduled"
+    assert d26["winner"]["user"]["name"] == "Dave"
+
+    # Verify ntfy notifications were pushed to all 3 affected users with their new dates
+    assert len(sent_messages) == 3
+    by_topic = {topic: (title, msg) for topic, title, msg in sent_messages}
+    assert "2026-12-22" in by_topic["family-bob"][0]
+    assert "2026-12-22" in by_topic["family-bob"][1]
+    assert "2026-12-24" in by_topic["family-charlie"][0]
+    assert "2026-12-24" in by_topic["family-charlie"][1]
+    assert "2026-12-26" in by_topic["family-dave"][0]
+    assert "2026-12-26" in by_topic["family-dave"][1]
+
+    # Reschedule notification must NOT block the scheduled pre-wash reminder for Bob on Dec 22
+    tz = ZoneInfo("Asia/Hong_Kong")
+    reminder_count = check_and_send_due_laundry_notifications(
+        db_session,
+        now_local=datetime(2026, 12, 21, 12, 0, tzinfo=tz),
+        sender=fake_sender,
+    )
+    assert reminder_count == 1
+    assert sent_messages[-1][0] == "family-bob"
+
+
+def test_mark_washed_delay_skips_already_washed_future_day(client, db_session):
+    from datetime import date
+    from app.services.laundry import mark_laundry_washed
+
+    alice = _create_user(client, "Alice")
+    bob = _create_user(client, "Bob")
+    eve = _create_user(client, "Eve")
+    charlie = _create_user(client, "Charlie")
+
+    # Eve already washed Dec 22 (blocks Dec 22 & 23); Bob requested Dec 20; Charlie requested Dec 23
+    client.post("/api/laundry/mark-washed", json={"user_id": eve["id"], "target_date": "2026-12-22"})
+    client.post("/api/laundry/requests", json={"user_id": bob["id"], "target_date": "2026-12-20"})
+    client.post("/api/laundry/requests", json={"user_id": charlie["id"], "target_date": "2026-12-23"})
+
+    # Alice marks Dec 20 washed -> Bob skips Dec 22-23 to Dec 24, Charlie shifts to Dec 26
+    mark_laundry_washed(
+        db_session,
+        user_id=alice["id"],
+        target_date=date(2026, 12, 20),
+        today=date(2026, 12, 20),
+    )
+
+    assert client.get("/api/laundry/day/2026-12-22").json()["winner"]["user"]["name"] == "Eve"
+    assert client.get("/api/laundry/day/2026-12-24").json()["winner"]["user"]["name"] == "Bob"
+    assert client.get("/api/laundry/day/2026-12-26").json()["winner"]["user"]["name"] == "Charlie"
+
+
+def test_consecutive_schedules_all_adjust_and_undo_remark_is_idempotent(client, db_session):
+    from datetime import date
+    from app.services.laundry import mark_laundry_washed
+
+    a1 = _create_user(client, "A1", ntfy_topic="family-a1")
+    a2 = _create_user(client, "A2", ntfy_topic="family-a2")
+    a3 = _create_user(client, "A3", ntfy_topic="family-a3")
+    a4 = _create_user(client, "A4", ntfy_topic="family-a4")
+
+    # Exact scenario: A2 on Dec 3, A3 on Dec 5, A4 on Dec 7
+    client.post("/api/laundry/requests", json={"user_id": a2["id"], "target_date": "2026-12-03"})
+    client.post("/api/laundry/requests", json={"user_id": a3["id"], "target_date": "2026-12-05"})
+    client.post("/api/laundry/requests", json={"user_id": a4["id"], "target_date": "2026-12-07"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    # A1 marks Dec 2 washed (when today is Dec 2) -> A2 moves Dec 3->4, A3 moves Dec 5->6, A4 moves Dec 7->8
+    washed_req = mark_laundry_washed(
+        db_session,
+        user_id=a1["id"],
+        target_date=date(2026, 12, 2),
+        notification_sender=fake_sender,
+        today=date(2026, 12, 2),
+    )
+    assert client.get("/api/laundry/day/2026-12-03").json()["state"] == "open"
+    assert client.get("/api/laundry/day/2026-12-04").json()["winner"]["user"]["name"] == "A2"
+    assert client.get("/api/laundry/day/2026-12-05").json()["state"] == "open"
+    assert client.get("/api/laundry/day/2026-12-06").json()["winner"]["user"]["name"] == "A3"
+    assert client.get("/api/laundry/day/2026-12-07").json()["state"] == "open"
+    assert client.get("/api/laundry/day/2026-12-08").json()["winner"]["user"]["name"] == "A4"
+    assert len(sent_messages) == 3
+
+    # Undo washed on Dec 2, then mark Dec 2 washed AGAIN -> must NOT shift A2/A3/A4 again!
+    assert client.post(f"/api/laundry/requests/{washed_req.id}/unwash").status_code == 200
+    mark_laundry_washed(
+        db_session,
+        user_id=a1["id"],
+        target_date=date(2026, 12, 2),
+        notification_sender=fake_sender,
+        today=date(2026, 12, 2),
+    )
+    assert client.get("/api/laundry/day/2026-12-04").json()["winner"]["user"]["name"] == "A2"
+    assert client.get("/api/laundry/day/2026-12-06").json()["winner"]["user"]["name"] == "A3"
+    assert client.get("/api/laundry/day/2026-12-08").json()["winner"]["user"]["name"] == "A4"
+    assert len(sent_messages) == 3  # No duplicate notifications or extra shifts
+
+
+def test_mark_washed_does_not_reschedule_past_schedules_before_today(client, db_session):
+    from datetime import date
+    from app.services.laundry import mark_laundry_washed
+
+    alice = _create_user(client, "Alice", ntfy_topic="family-alice")
+    bob = _create_user(client, "Bob", ntfy_topic="family-bob")
+    charlie = _create_user(client, "Charlie", ntfy_topic="family-charlie")
+
+    # Today is Dec 20; Bob had a past schedule on Dec 3, Charlie on Dec 5
+    client.post("/api/laundry/requests", json={"user_id": bob["id"], "target_date": "2026-12-03"})
+    client.post("/api/laundry/requests", json={"user_id": charlie["id"], "target_date": "2026-12-05"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    # Alice backfills Dec 2 as washed on Dec 20 -> past schedules (< Dec 20) must NOT move or notify
+    mark_laundry_washed(
+        db_session,
+        user_id=alice["id"],
+        target_date=date(2026, 12, 2),
+        notification_sender=fake_sender,
+        today=date(2026, 12, 20),
+    )
+
+    assert client.get("/api/laundry/day/2026-12-03").json()["winner"]["user"]["name"] == "Bob"
+    assert client.get("/api/laundry/day/2026-12-05").json()["winner"]["user"]["name"] == "Charlie"
+    assert len(sent_messages) == 0

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Bell, Check, Globe, Plus, Save, Send, Trash2, Users } from "lucide-react";
+import { AlertTriangle, Bell, Check, Globe, Plus, Save, Send, Trash2, Users } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n, type Language } from "../i18n";
 import type { AppInfo, User } from "../types";
@@ -35,6 +35,8 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
   const [drafts, setDrafts] = useState<Record<number, UserDraft>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
   const [savedId, setSavedId] = useState<number | null>(null);
+  const [pendingDeleteUser, setPendingDeleteUser] = useState<User | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [testResults, setTestResults] = useState<Record<number, { ok: boolean; text: string }>>(
     {}
   );
@@ -134,16 +136,18 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
     }
   }
 
-  async function handleDeleteUser(user: User) {
-    if (!window.confirm(t.deleteMemberConfirm(user.name))) {
-      return;
-    }
+  async function handleConfirmDeleteUser() {
+    if (!pendingDeleteUser) return;
+    setDeleting(true);
     setError(null);
     try {
-      await api.deleteUser(user.id);
+      await api.deleteUser(pendingDeleteUser.id);
+      setPendingDeleteUser(null);
       await onRefreshUsers();
     } catch (err) {
       setError(err instanceof Error ? err.message : t.deleteUserError);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -387,7 +391,7 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDeleteUser(u)}
+                    onClick={() => setPendingDeleteUser(u)}
                     className="p-2.5 rounded-xl border border-[#2b3344] text-slate-400 hover:text-red-400 hover:border-red-800/70 hover:bg-red-950/40 transition"
                     title={t.deleteMemberTitle}
                   >
@@ -510,6 +514,49 @@ export function SettingsView({ users, onRefreshUsers }: SettingsViewProps) {
           );
         })}
       </div>
+      {/* Delete Confirmation Modal */}
+      {pendingDeleteUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          onClick={() => !deleting && setPendingDeleteUser(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-[#181c24] border border-[#2d3546] p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-950/80 border border-red-800/70 text-red-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-slate-100">{t.deleteMemberTitle}</h3>
+                <p className="text-sm text-slate-300 mt-1 leading-relaxed">
+                  {t.deleteMemberConfirm(pendingDeleteUser.name)}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setPendingDeleteUser(null)}
+                className="min-h-[46px] rounded-xl border border-[#2d3546] bg-[#12161c] hover:bg-[#1e2430] text-sm font-semibold text-slate-200 disabled:opacity-50 transition"
+              >
+                {t.cancelBtn}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDeleteUser()}
+                className="min-h-[46px] rounded-xl bg-red-600 hover:bg-red-500 text-sm font-bold text-white disabled:opacity-50 active:scale-[0.98] transition"
+              >
+                {deleting ? t.deletingBtn : t.confirmDeleteBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -216,3 +216,83 @@ Build/host a family home-tools service deployed via **Docker Compose** covering 
 
 ### 3. Verification
 - Verified production frontend build via `docker build --target frontend-builder .` (`tsc --noEmit && vite build` passed with exit code 0).
+
+
+---
+
+## 2026-12-20 — Simplified Layout, Key Laundry Status Card & Dedicated History Tab
+
+### 1. User Requirements
+1. **Remove「洗衣優先順序」section** from the Laundry view.
+2. **Make key laundry info immediately obvious** for any selected date: who wants to wash, who should wash (priority winner), and who has washed.
+3. **Move「最近洗衣紀錄」and「最近洗碗紀錄」to a dedicated「紀錄 / History」tab**, and **remove「輪班順序」** from the Dishes view.
+4. **Overall goal**: Keep the web layout simple, clean, easy to use, and easy to understand.
+
+### 2. Implementation Summary
+- **Laundry (`frontend/src/components/LaundryView.tsx`)**:
+  - Removed the top「洗衣優先順序」banner, verbose priority queue, and inline history card.
+  - Added a clear at-a-glance status card at the top of the selected date panel showing **已洗完 (Washed By)**, **應該由誰洗 (Should Wash)**, and **想洗的人 (Want to Wash)**, right above the big one-tap per-user action buttons.
+  - Added subtle emerald highlighting for washed dates on the calendar grid.
+- **Dishes (`frontend/src/components/DishesView.tsx`)**:
+  - Removed「輪班順序」(Rotation Standings) and inline「最近洗碗紀錄」, leaving only the Lunch/Dinner next-dishwasher cards with 1-tap per-user buttons and the compact manual log form.
+- **New History Tab (`frontend/src/components/HistoryView.tsx`, `frontend/src/App.tsx`, `frontend/src/i18n.tsx`)**:
+  - Created `HistoryView.tsx` combining **最近洗衣紀錄** and **最近洗碗紀錄** (with 全部 / 午餐 / 晚餐 filter and delete button).
+  - Updated desktop and mobile bottom navigation to 4 tabs: **洗衣**, **洗碗**, **紀錄**, **設定**.
+
+### 3. Verification
+- Verified production frontend build via `docker build --target frontend-builder .` (`tsc --noEmit && vite build` passed with exit code 0).
+
+
+---
+
+## 2026-12-20 — Laundry Calculation Debug, Cleaner Status Card & Idempotent +2-Day Cascading Reschedule
+
+### 1. User Requirements
+1. **Remove「想洗的人」section** from the Laundry selected date card.
+2. **Add a Calculation Debug section** in Laundry showing how "who should wash" is calculated.
+3. **Cascading Laundry Delay + `ntfy` Reschedule Push**:
+   - When someone marks a date as washed, enforce at least **1 rest day (`+2 days` spacing)** across all consecutive following pending schedules (e.g., if A2=Dec 3, A3=Dec 5, A4=Dec 7 and A1 marks Dec 2 washed → A2 moves to Dec 4, A3 → Dec 6, A4 → Dec 8).
+   - Push an `ntfy` notification to every affected user with their new washing date.
+   - **Idempotency edge case**: Undoing washed and re-marking the same date must not repeatedly shift already-valid schedules by `+1` or send duplicate notifications.
+
+### 2. Implementation Summary
+- **Backend (`backend/app/services/laundry.py`, `backend/app/services/notifications.py`)**:
+  - Updated `_delay_pending_schedules_after_wash` to enforce `min_next_date = washed_date + 2 days` and advance `min_next_date = new_date + 2 days` across consecutive pending requests (stopping as soon as an appointment already satisfies `>= min_next_date` and skipping future washed dates `W` / `W+1`).
+  - Added `send_laundry_rescheduled_notification` to push bilingual (Traditional Chinese + English) `ntfy` notifications with ASCII HTTP `Title` headers and `reschedule_sent`/`reschedule_failed` logging (so pre-wash reminders for the new date are never suppressed).
+- **Frontend (`frontend/src/components/LaundryView.tsx`, `frontend/src/i18n.tsx`)**:
+  - Removed the「想洗的人」row from the selected date status card.
+  - Added a collapsible **計算詳情 (Debug) / Calculation Debug** section at the bottom of the Laundry page showing priority rules, live ranked breakdown for the selected date (`prev_washed_date`, `days_since_prev_wash`, `requested_at`), and all members' last washed dates.
+- **Tests (`backend/tests/test_laundry.py`)**:
+  - Added tests for multi-user consecutive cascading (`A1/A2/A3/A4`), `ntfy` reschedule push payloads, skipping already-washed future dates, non-suppression of regular reminders, and undo/re-mark idempotency.
+
+### 3. Verification
+- Frontend production build (`docker build --target frontend-builder .`) passed cleanly.
+- Backend `pytest -v` in Docker: **10/10 passed**.
+
+
+---
+
+## 2026-12-20 — Laundry Mobile Polish, Calendar Visual Hierarchy, Past-Date Protection & Favicon
+
+### 1. User Requirements & Refinements
+1. **Calendar Color Hierarchy**:
+   - **已洗完 (Washed)**: Sharp, vibrant solid user-color pill + emerald `✓` in the top-right corner.
+   - **已預約 (Scheduled)**: Deep, muted dark-tinted pill with subtle dashed outline and solid left user-color accent bar.
+   - **Selected Date & Today**: Neutral crisp white/slate highlights so they never clash with user colors.
+2. **Full Names & All Candidates Visible on Phone**:
+   - Show full wrapping user names inside mobile calendar cells (no `De...` / `An...` truncation) and list **all** requesting users stacked in priority order instead of `+1 人候補` / `+1`.
+   - Remove repeated `空閒` text inside empty cells and place the **Monthly Calendar at the top** on phone layout (with smooth auto-scroll to the action panel when tapping a date).
+3. **Laundry Phone UX & Button Styling**:
+   - Auto-select the **earliest open bookable date** (`>= today`, respecting 1-rest-day spacing) on initial load, with quick **`最快可預約 (N天後)`** and **`今天`** shortcut chips.
+   - Use **Option A** dark-outlined charcoal buttons (`border-emerald-700/60`) with emerald `✓` for unpressed **已洗完** actions so they never look pre-selected; show a single primary winner button + collapsible **`其他人洗了？`** drawer on scheduled dates.
+   - Add action confirmation toasts with 1-tap **撤銷 (Undo)** for washed actions.
+4. **Settings Delete Confirmation Modal**:
+   - Replaced `window.confirm` with a custom dark-themed confirmation modal popup before deleting a family member.
+5. **Past-Date Reschedule Protection**:
+   - Only reschedule pending schedules with `target_date >= today`; schedules strictly before today are already in the past and are never moved or notified.
+6. **Browser Tab Favicon**:
+   - Added `frontend/public/favicon.svg` (matching the `#2563eb` rounded-square white home logo) and linked it in `frontend/index.html`.
+
+### 2. Verification
+- Frontend production build (`docker build --target frontend-builder .`) passed cleanly.
+- Backend `pytest -v` in Docker: **11/11 passed** (including `test_mark_washed_does_not_reschedule_past_schedules_before_today`).

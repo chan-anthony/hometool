@@ -6,6 +6,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from app.config import get_settings
 from app.models import LaundryRequest, User, utc_now
 from app.schemas import (
     LaundryCalendarResponse,
@@ -236,7 +237,111 @@ def create_laundry_request(db: Session, user_id: int, target_date: date) -> Laun
     return req
 
 
-def mark_laundry_washed(db: Session, user_id: int, target_date: date) -> LaundryRequest:
+def _sort_by_priority(
+    reqs: list[LaundryRequest],
+    ref_date: date,
+    washed_dates_by_user: dict[int, list[date]],
+) -> list[LaundryRequest]:
+    return sorted(
+        reqs,
+        key=lambda r: (
+            0 if _prev_washed_before(washed_dates_by_user.get(r.user_id, []), ref_date) is None else 1,
+            _prev_washed_before(washed_dates_by_user.get(r.user_id, []), ref_date) or date.min,
+            _to_utc(r.created_at),
+            r.id,
+        ),
+    )
+
+
+def _delay_pending_schedules_after_wash(
+    db: Session,
+    washed_date: date,
+    washer_id: int,
+    today: Optional[date] = None,
+) -> list[tuple[LaundryRequest, date, date]]:
+    """
+    When someone marks `washed_date` as washed, enforce at least 1 rest day (+2 days spacing)
+    between consecutive upcoming laundry dates:
+    - Any schedule strictly before `today` is already in the past and is NEVER rescheduled.
+    - `washed_date` and `washed_date + 1 day` are blocked, so the next wash is `>= washed_date + 2`.
+    - Each subsequent rescheduled appointment also enforces `+2 days` spacing so consecutive
+      schedules (e.g. A2 on Dec 3, A3 on Dec 5, A4 on Dec 7 after A1 washes Dec 2) all shift
+      together to Dec 4, Dec 6, Dec 8.
+    - Once an appointment already satisfies `target_date >= min_next_date`, the cascade stops,
+      making undo + re-mark on the same date completely idempotent.
+    Returns a list of (request, old_date, new_date) for affected requests.
+    """
+    if today is None:
+        today = datetime.now(get_settings().zoneinfo).date()
+
+    min_next_date = washed_date + timedelta(days=2)
+    min_eligible_date = max(washed_date, today)
+
+    pending = list(
+        db.scalars(
+            select(LaundryRequest)
+            .options(joinedload(LaundryRequest.user))
+            .where(
+                LaundryRequest.target_date >= min_eligible_date,
+                LaundryRequest.status == "active",
+            )
+        ).all()
+    )
+    if not pending:
+        return []
+
+    washed_dates_by_user = _load_washed_dates_by_user(db)
+    future_washed_dates = list(
+        db.scalars(
+            select(LaundryRequest.target_date).where(
+                LaundryRequest.target_date >= min_next_date,
+                LaundryRequest.status == "washed",
+            )
+        ).all()
+    )
+    # Any already-washed future date W blocks W and W + 1 day
+    blocked_dates: set[date] = set()
+    for w_date in future_washed_dates:
+        blocked_dates.add(w_date)
+        blocked_dates.add(w_date + timedelta(days=1))
+
+    # Order all pending requests by original date, then by longest-since-last-wash priority
+    by_orig_date: dict[date, list[LaundryRequest]] = defaultdict(list)
+    for req in pending:
+        by_orig_date[req.target_date].append(req)
+
+    ordered_pending: list[LaundryRequest] = []
+    for orig_date in sorted(by_orig_date.keys()):
+        day_reqs = by_orig_date[orig_date]
+        if len(day_reqs) > 1:
+            day_reqs = _sort_by_priority(day_reqs, orig_date, washed_dates_by_user)
+        ordered_pending.extend(day_reqs)
+
+    rescheduled: list[tuple[LaundryRequest, date, date]] = []
+
+    for req in ordered_pending:
+        if req.target_date >= min_next_date and req.target_date not in blocked_dates:
+            break
+
+        old_date = req.target_date
+        new_date = max(old_date, min_next_date)
+        while new_date in blocked_dates:
+            new_date += timedelta(days=1)
+
+        req.target_date = new_date
+        rescheduled.append((req, old_date, new_date))
+        min_next_date = new_date + timedelta(days=2)
+
+    return rescheduled
+
+
+def mark_laundry_washed(
+    db: Session,
+    user_id: int,
+    target_date: date,
+    notification_sender=None,
+    today: Optional[date] = None,
+) -> LaundryRequest:
     user = db.get(User, user_id)
     if user is None:
         raise ValueError("User not found")
@@ -273,8 +378,31 @@ def mark_laundry_washed(db: Session, user_id: int, target_date: date) -> Laundry
         req.status = "washed"
         req.washed_at = utc_now()
 
+    db.flush()
+    rescheduled = _delay_pending_schedules_after_wash(db, target_date, user_id, today=today)
     db.commit()
     db.refresh(req)
+
+    if rescheduled:
+        from app.services.notifications import (
+            send_laundry_rescheduled_notification,
+            send_ntfy_message,
+        )
+
+        sender_fn = notification_sender or send_ntfy_message
+        for moved_req, old_date, new_date in rescheduled:
+            affected_user = db.get(User, moved_req.user_id)
+            if affected_user is not None:
+                send_laundry_rescheduled_notification(
+                    db=db,
+                    affected_user=affected_user,
+                    washer_name=user.name,
+                    washed_date=target_date,
+                    old_date=old_date,
+                    new_date=new_date,
+                    sender=sender_fn,
+                )
+
     return req
 
 
