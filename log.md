@@ -249,3 +249,21 @@ A simple self-hosted family app running in **Docker Compose** with two tools:
 - **Earliest Open Highlight & Sticky Toast**:
   - Added a subtle blue highlight on the earliest open date cell in the calendar.
   - Made the confirmation/undo toast sticky at the top so it stays visible when acting from the lower panel on phones.
+
+---
+
+## 2026-12-21 — Hide Duplicate Today Button When Earliest Open Is Today
+
+### Changes Made
+- **Single Quick-Jump Button When Today Is Open (`LaundryView.tsx`)**:
+  - Hid the separate **Today** button in the laundry action panel when the earliest bookable date is already today, making **Earliest Open (Today)** span the full width.
+  - Kept both **Today** and **Earliest Open (in N days)** side-by-side whenever the earliest bookable date is after today.
+
+---
+
+## 2026-12-21 — Dim Past Unwashed Bookings on Laundry Calendar
+
+### Changes Made
+- **Dimmed Expired Bookings (`LaundryView.tsx`)**:
+  - Made unwashed booking badges before today dimmer (`opacity-35 saturate-50`) so outdated bookings do not distract from completed washes and upcoming schedules.
+  - Hid the amber conflict warning icon on past unwashed dates.

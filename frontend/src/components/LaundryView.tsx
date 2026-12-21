@@ -398,7 +398,8 @@ export function LaundryView({
         <div ref={panelRef} className="order-2 lg:order-2 scroll-mt-20">
           <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5 space-y-4">
             {/* Quick Today & Earliest Bookable Date Buttons */}
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid ${earliestDate === todayStr ? "grid-cols-1" : "grid-cols-2"} gap-2`}>
+              {earliestDate !== todayStr && (
                 <button
                   type="button"
                   onClick={() => selectDateAndSyncMonth(todayStr)}
@@ -410,6 +411,7 @@ export function LaundryView({
                 >
                   {t.today}
                 </button>
+              )}
                 <button
                   type="button"
                   onClick={() => selectDateAndSyncMonth(earliestDate)}
@@ -706,6 +708,7 @@ export function LaundryView({
               const info = dayMap.get(dateStr);
               const isSelected = dateStr === selectedDate;
               const isToday = dateStr === todayStr;
+              const isPast = dateStr < todayStr;
               const isEarliest = dateStr === earliestDate;
 
               return (
@@ -734,7 +737,7 @@ export function LaundryView({
                     {info?.state === "washed" && (
                       <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
                     )}
-                    {info?.state === "scheduled" && info.has_conflict && (
+                    {info?.state === "scheduled" && info.has_conflict && !isPast && (
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     )}
                   </div>
@@ -749,7 +752,7 @@ export function LaundryView({
                       </div>
                     </div>
                   ) : info?.candidates && info.candidates.length > 0 ? (
-                    <div className="w-full space-y-0.5">
+                    <div className={`w-full space-y-0.5 ${isPast ? "opacity-35 saturate-50" : ""}`}>
                       {info.candidates.map((cand, cIdx) =>
                         cIdx === 0 ? (
                           <div
