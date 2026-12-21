@@ -235,3 +235,17 @@ A simple self-hosted family app running in **Docker Compose** with two tools:
   - Actual past washed days and today/future bookings still keep the 1-rest-day gap.
 - **Updated Debug Rules (`i18n.tsx`)**:
   - Added a simple rule #5 in both Traditional Chinese and English explaining that past unwashed bookings do not count or block today / the earliest open date.
+
+
+---
+
+## 2026-12-21 — Calendar on Top & Clearer Laundry Booking Flow
+
+### Changes Made
+- **Calendar First on Mobile (`LaundryView.tsx`)**:
+  - Moved the monthly calendar to the top on mobile (and kept it on the left on desktop), with the action panel below it so users check the full schedule first, then tap a date, Today, or Earliest Open to book or mark washed.
+- **Selected Date Header in Action Panel**:
+  - Added the selected date with weekday, `<` / `>` day step buttons, and status badge (`Open` / `Scheduled` / `Washed`) below the Today and Earliest Open buttons so the active date is always clear after scrolling down.
+- **Earliest Open Highlight & Sticky Toast**:
+  - Added a subtle blue highlight on the earliest open date cell in the calendar.
+  - Made the confirmation/undo toast sticky at the top so it stays visible when acting from the lower panel on phones.

@@ -358,7 +358,7 @@ export function LaundryView({
     <div className="space-y-4 sm:space-y-6">
       {/* Action Confirmation Toast */}
       {toast && (
-        <div className="rounded-2xl bg-emerald-950/90 border border-emerald-600/60 px-4 py-3 flex items-center justify-between gap-3 text-sm text-emerald-100 shadow-lg">
+        <div className="sticky top-16 z-10 rounded-2xl bg-emerald-950/95 backdrop-blur border border-emerald-600/60 px-4 py-3 flex items-center justify-between gap-3 text-sm text-emerald-100 shadow-lg">
           <div className="flex items-center gap-2 min-w-0">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="font-medium truncate">{toast.message}</span>
@@ -394,8 +394,8 @@ export function LaundryView({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-        {/* Selected Day Key Info & Big One-Tap Actions (Top on mobile, Right column on desktop) */}
-        <div ref={panelRef} className="order-1 lg:order-2 scroll-mt-20">
+        {/* Selected Day Key Info & Big One-Tap Actions (Bottom on mobile, Right column on desktop) */}
+        <div ref={panelRef} className="order-2 lg:order-2 scroll-mt-20">
           <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5 space-y-4">
             {/* Quick Today & Earliest Bookable Date Buttons */}
             <div className="grid grid-cols-2 gap-2">
@@ -422,6 +422,49 @@ export function LaundryView({
                   {t.earliestBookable(earliestDaysAfter)}
                 </button>
               </div>
+
+            {/* Selected Date Header with Prev/Next Day & Status */}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => selectDateAndSyncMonth(addDaysYMD(selectedDate, -1))}
+                  className="p-1.5 rounded-lg border border-[#2b3344] bg-[#1a1f28] hover:bg-[#232a36] active:scale-95 text-slate-300 transition shrink-0"
+                  aria-label="Previous day"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <p className="text-base sm:text-lg font-extrabold text-slate-100 tracking-tight truncate px-1">
+                  {selectedDate}{" "}
+                  <span className="text-sm font-semibold text-slate-400">
+                    ({weekdays[parseYMD(selectedDate).getDay()]})
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => selectDateAndSyncMonth(addDaysYMD(selectedDate, 1))}
+                  className="p-1.5 rounded-lg border border-[#2b3344] bg-[#1a1f28] hover:bg-[#232a36] active:scale-95 text-slate-300 transition shrink-0"
+                  aria-label="Next day"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-full text-xs font-bold border shrink-0 ${
+                  selectedDay?.state === "washed"
+                    ? "bg-emerald-950/70 text-emerald-300 border-emerald-700/60"
+                    : selectedDay?.state === "scheduled"
+                      ? "bg-blue-950/70 text-blue-300 border-blue-600/60"
+                      : "bg-[#12161c] text-slate-400 border-[#2b3344]"
+                }`}
+              >
+                {selectedDay?.state === "washed"
+                  ? t.washed
+                  : selectedDay?.state === "scheduled"
+                    ? t.scheduled
+                    : t.open}
+              </span>
+            </div>
 
             {/* Key Info At-a-Glance: Who washed / Who should wash */}
             {selectedDay?.state === "washed" && selectedDay.winner ? (
@@ -593,8 +636,8 @@ export function LaundryView({
           </div>
         </div>
 
-        {/* Monthly Calendar (Second on mobile, Left 2 columns on desktop) */}
-        <div className="order-2 lg:order-1 lg:col-span-2 bg-[#161a21] rounded-2xl border border-[#262d3a] px-2 py-3.5 sm:p-5">
+        {/* Monthly Calendar (Top on mobile, Left 2 columns on desktop) */}
+        <div className="order-1 lg:order-1 lg:col-span-2 bg-[#161a21] rounded-2xl border border-[#262d3a] px-2 py-3.5 sm:p-5">
           <div className="flex items-center justify-between gap-2 flex-wrap mb-3 px-1 sm:px-0">
             <div className="flex items-center gap-2">
               <CalendarIcon className="w-5 h-5 text-blue-400" />
@@ -663,6 +706,7 @@ export function LaundryView({
               const info = dayMap.get(dateStr);
               const isSelected = dateStr === selectedDate;
               const isToday = dateStr === todayStr;
+              const isEarliest = dateStr === earliestDate;
 
               return (
                 <button
@@ -674,7 +718,9 @@ export function LaundryView({
                       ? "border-slate-200 ring-2 ring-slate-200/25 bg-[#1b2230]"
                       : info?.state === "washed"
                         ? "border-emerald-800/60 bg-emerald-950/25 hover:border-emerald-600/70"
-                        : "border-[#252c38] hover:border-[#364154] bg-[#13171d]"
+                        : isEarliest
+                          ? "border-blue-500/50 bg-blue-950/20 hover:border-blue-400/70"
+                          : "border-[#252c38] hover:border-[#364154] bg-[#13171d]"
                   }`}
                 >
                   <div className="flex items-center justify-between w-full">
