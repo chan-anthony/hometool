@@ -6,7 +6,10 @@ __pycache__/
 venv/
 frontend/node_modules/
 frontend/dist/
-ntfy/config/
+ntfy/config/*.db
+ntfy/config/*.db-*
+ntfy/ntfy_cache/
+ntfy/ntfy_lib/
 postgres_data/
 *.db
 .DS_Store

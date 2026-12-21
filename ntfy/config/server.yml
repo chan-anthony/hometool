@@ -1,0 +1,34 @@
+# ntfy server configuration
+# Loaded automatically from /etc/ntfy/server.yml inside the container.
+# Docs: https://docs.ntfy.sh/config/
+
+# --- Authentication & Access Control ---
+# SQLite database storing users, hashed passwords, topic ACLs, and access tokens.
+# Persisted in the `./ntfy_lib` folder (/var/lib/ntfy).
+auth-file: "/var/lib/ntfy/user.db"
+
+# Deny anonymous access by default. Users must log in or present an access token.
+auth-default-access: "deny-all"
+
+# Enable login screen in the ntfy Web App, and disable public self-registration.
+enable-login: true
+enable-signup: false
+
+# --- Message & Attachment Cache ---
+# Persist messages across restarts so offline phones catch up when back online.
+cache-file: "/var/cache/ntfy/cache.db"
+cache-duration: "24h"
+attachment-cache-dir: "/var/cache/ntfy/attachments"
+
+# --- Connectivity & Reverse Proxy ---
+# Keep phone WebSocket connections alive behind home routers / NAT.
+keepalive-interval: "45s"
+
+# Set to true if ntfy runs behind Nginx, Caddy, Traefik, or Cloudflare Tunnel
+# so rate limits and logs see the real client IP.
+behind-proxy: false
+
+# --- iOS Background Push (Optional) ---
+# Uncomment if using the iOS ntfy app so Apple APNs wakes the app when backgrounded.
+# Requires `base-url` (or NTFY_BASE_URL in docker-compose.yml) to be set.
+# upstream-base-url: "https://ntfy.sh"

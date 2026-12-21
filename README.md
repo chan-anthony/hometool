@@ -72,17 +72,37 @@
 
 ## Quick Start (Docker Compose)
 
-### 1. Start `ntfy` *(Optional — for Push Alerts)*
+### 1. Start `ntfy` & Set Up Auth *(Optional — for Push Alerts)*
+
+`ntfy` ships with authentication enabled by default (`ntfy/config/server.yml`, `auth-default-access: "deny-all"`).
+
 ```bash
 cd ntfy
+cp .env.example .env
+# Edit .env to set NTFY_PORT, TZ, and NTFY_PUBLIC_URL if needed
 docker compose up -d
+
+# 1. Create a user & access token for home-tools
+docker compose exec -it ntfy ntfy user add hometools
+docker compose exec ntfy ntfy access hometools 'home-laundry-*' write-only
+docker compose exec ntfy ntfy token add --label="home-tools" hometools
+
+# 2. Create one shared family user (for both Phone App and Web App)
+docker compose exec -it ntfy ntfy user add family
+docker compose exec ntfy ntfy access family 'home-laundry-*' read-only
 cd ..
 ```
+
+- **Home Tools**: Copy the generated `tk_...` token into `NTFY_TOKEN` in `.env`.
+- **Phone App (Android / iOS)**: In the **ntfy** app, open **Settings → Manage users → Add new user** (server URL + `family` username/password), then tap **+ → Use another server** and subscribe to your own topic (e.g. `home-laundry-anthony`).
+- **Web App (Browser)**: Open `http://<your-server-ip>:8090`, click **Sign in** with `family`, and subscribe to your own topic.
+
+See [ntfy/README.md](ntfy/README.md) for the full guide (admin user, token management, reverse proxy, and iOS tips).
 
 ### 2. Start Home Tools
 ```bash
 cp .env.example .env
-# Edit .env if you want to change the port, timezone, or ntfy URL
+# Edit .env to set NTFY_TOKEN (and port, timezone, or ntfy URL if needed)
 docker compose up -d --build
 ```
 
@@ -127,6 +147,10 @@ home-tools/
 │       ├── i18n.tsx          # Traditional Chinese & English text
 │       └── App.tsx           # Main 3-tab layout & Debug Mode switch
 ├── ntfy/                     # Separate Docker Compose setup for ntfy
+│   ├── config/server.yml     # ntfy auth, cache & keepalive configuration
+│   ├── .env.example          # Example ntfy settings (port, timezone, public URL)
+│   ├── docker-compose.yml
+│   └── README.md             # Full ntfy user, phone, web app & token guide
 ├── docs/assets/              # Logo and screenshots for README
 ├── Dockerfile                # Builds both frontend and backend
 ├── docker-compose.yml        # Runs hometool + postgres

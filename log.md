@@ -152,3 +152,33 @@ A simple self-hosted family app running in **Docker Compose** with two tools:
 ### Verification
 - Frontend production build (`tsc --noEmit && vite build`): passed.
 - Backend `pytest -v` in Docker: **24/24 passed**.
+
+---
+
+## 2026-12-21 — Laundry UX Order & Hide Future Mark-Washed Section
+
+### Changes Made
+- **Hide「已洗完」for Future Dates**:
+  - When the selected date is after today (`selectedDate > today`), hid the **`[Name] 已洗完`** button, the **`其他人洗了？`** drawer, and the **`已洗完（點名字標記完成）`** section.
+- **Smart Default Date on Open**:
+  - If someone is scheduled to wash today and has not marked it washed yet, the Laundry tab now opens on **Today** so they can mark it washed right away.
+  - Otherwise, it still opens on the earliest bookable date.
+- **Better Mobile & Panel Section Order**:
+  - Moved the **Selected Date Action Panel** above the **Monthly Calendar** on phones (desktop stays Calendar on the left, Action Panel on the right).
+  - Moved the **`今天`** and **`最快可預約`** quick buttons to the very top of the Action Panel.
+  - When today or a past date has a scheduled winner, placed **`其他人洗了？`** directly under the winner card and moved **`想洗衫`** below it.
+
+---
+
+## 2026-12-21 — `ntfy` Authentication, Local Folders & Setup Guides
+
+### Changes Made
+- **Enabled `ntfy` Authentication (`ntfy/config/server.yml`)**:
+  - Added `ntfy/config/server.yml` with `auth-file` (`/var/lib/ntfy/user.db`), `auth-default-access: "deny-all"`, `enable-login: true`, and `enable-signup: false`.
+  - Added 24-hour message cache, `45s` keepalive for phones, reverse-proxy option, and an optional iOS upstream note.
+- **Local Folders & `.env.example` for `ntfy`**:
+  - Switched `ntfy/docker-compose.yml` from Docker named volumes to local folders (`./ntfy_cache` and `./ntfy_lib`).
+  - Added `ntfy/.env.example` for `NTFY_PORT`, `TZ`, and `NTFY_PUBLIC_URL`.
+  - Updated `.gitignore` so `ntfy/config/server.yml` is tracked while `ntfy/ntfy_cache/`, `ntfy/ntfy_lib/`, and `*.db` files stay ignored.
+- **Updated Setup Guides (`README.md` & `ntfy/README.md`)**:
+  - Added step-by-step instructions to create a `hometools` publisher user + `NTFY_TOKEN`, a shared `family` user for the Phone App and Web App (with optional per-person accounts), and common user/token commands.
