@@ -211,3 +211,13 @@ A simple self-hosted family app running in **Docker Compose** with two tools:
 - **Safer Editing & Saving**:
   - Added an **Unsaved (`未儲存`)** badge and highlighted the **Save** button whenever a member has unsaved edits.
   - Moved **Delete** to the bottom-left and **Save** to the bottom-right of each expanded card to prevent accidental taps.
+
+---
+
+## 2026-12-21 — Bigger Mobile Buttons for Laundry Date Controls
+
+### Changes Made
+- **Bigger Quick-Jump Buttons (`LaundryView.tsx`)**:
+  - Made **`今天`** and **`最快可預約 (N天後)`** a full-width 2-column row (`46px` tall, larger bold text) so they are easy to tap with one thumb on phones.
+- **Bigger Day Step Buttons**:
+  - Enlarged the `<` and `>` previous/next day buttons to `38×38px` for easier tapping on mobile.

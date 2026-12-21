@@ -400,16 +400,16 @@ export function LaundryView({
         {/* Selected Day Key Info & Big One-Tap Actions (Top on mobile, Right column on desktop) */}
         <div ref={panelRef} className="order-1 lg:order-2 scroll-mt-20">
           <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5 space-y-4">
-            {/* Quick Today & Earliest Bookable Date Chips + Date Header */}
+            {/* Quick Today & Earliest Bookable Date Buttons + Date Header */}
             <div className="space-y-3">
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => selectDateAndSyncMonth(todayStr)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition active:scale-95 ${
+                  className={`min-h-[46px] px-3.5 py-2.5 rounded-xl text-sm font-bold border transition active:scale-[0.98] flex items-center justify-center text-center ${
                     selectedDate === todayStr
-                      ? "bg-slate-100 text-slate-950 border-slate-100"
-                      : "bg-[#12161c] text-slate-300 border-[#262d3a] hover:border-[#364154]"
+                      ? "bg-slate-100 text-slate-950 border-slate-100 shadow-sm"
+                      : "bg-[#12161c] text-slate-200 border-[#262d3a] hover:border-[#364154]"
                   }`}
                 >
                   {t.today}
@@ -417,10 +417,10 @@ export function LaundryView({
                 <button
                   type="button"
                   onClick={() => selectDateAndSyncMonth(earliestDate)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition active:scale-95 ${
+                  className={`min-h-[46px] px-3 py-2.5 rounded-xl text-sm font-bold border transition active:scale-[0.98] flex items-center justify-center text-center leading-tight ${
                     selectedDate === earliestDate
-                      ? "bg-slate-100 text-slate-950 border-slate-100"
-                      : "bg-[#12161c] text-slate-300 border-[#262d3a] hover:border-[#364154]"
+                      ? "bg-slate-100 text-slate-950 border-slate-100 shadow-sm"
+                      : "bg-[#12161c] text-slate-200 border-[#262d3a] hover:border-[#364154]"
                   }`}
                 >
                   {t.earliestBookable(earliestDaysAfter)}
@@ -432,11 +432,11 @@ export function LaundryView({
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                     {t.selectedDate}
                   </p>
-                  <div className="flex items-center gap-2 mt-0.5">
+                  <div className="flex items-center gap-2 mt-1">
                     <button
                       type="button"
                       onClick={() => stepSelectedDate(-1)}
-                      className="p-1.5 rounded-lg bg-[#1d222c] border border-[#2b3344] text-slate-300 hover:bg-[#252c39] active:scale-95 transition"
+                      className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-[#1d222c] border border-[#2b3344] text-slate-300 hover:bg-[#252c39] active:scale-95 transition"
                       aria-label="Previous day"
                     >
                       <ChevronLeft className="w-4 h-4" />
@@ -447,7 +447,7 @@ export function LaundryView({
                     <button
                       type="button"
                       onClick={() => stepSelectedDate(1)}
-                      className="p-1.5 rounded-lg bg-[#1d222c] border border-[#2b3344] text-slate-300 hover:bg-[#252c39] active:scale-95 transition"
+                      className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-[#1d222c] border border-[#2b3344] text-slate-300 hover:bg-[#252c39] active:scale-95 transition"
                       aria-label="Next day"
                     >
                       <ChevronRight className="w-4 h-4" />
