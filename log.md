@@ -196,3 +196,18 @@ A simple self-hosted family app running in **Docker Compose** with two tools:
 - **1-Rest-Day Booking Warning Popup**:
   - When booking a laundry date whose previous day or next day already has a wash or booking, a warning popup now asks for confirmation before booking.
   - Loaded 1 extra day before and after each calendar month so the check also works on the 1st and last day of the month.
+
+---
+
+## 2026-12-21 — Settings Page UX Cleanup
+
+### Changes Made
+- **Family Members First**:
+  - Moved the **Family Members** list to the top of Settings and put **Add Family Member** behind a **`+ 新增成員`** toggle button (auto-open only when no members exist).
+  - Moved the **Language** section to the bottom (above Debug tools).
+- **Collapsible Member Cards**:
+  - Each family member now shows as a compact summary row (name, reminder count, lunch/dinner status, and `ntfy` badge) and expands when tapped.
+  - Tucked the 10 color swatches behind a **`換顏色`** button inside the expanded card.
+- **Safer Editing & Saving**:
+  - Added an **Unsaved (`未儲存`)** badge and highlighted the **Save** button whenever a member has unsaved edits.
+  - Moved **Delete** to the bottom-left and **Save** to the bottom-right of each expanded card to prevent accidental taps.
