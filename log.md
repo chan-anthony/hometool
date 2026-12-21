@@ -267,3 +267,16 @@ A simple self-hosted family app running in **Docker Compose** with two tools:
 - **Dimmed Expired Bookings (`LaundryView.tsx`)**:
   - Made unwashed booking badges before today dimmer (`opacity-35 saturate-50`) so outdated bookings do not distract from completed washes and upcoming schedules.
   - Hid the amber conflict warning icon on past unwashed dates.
+
+---
+
+## 2026-12-21 — Simpler Laundry Layout & Compact Calendar
+
+### Changes Made
+- **Simpler Booking & Today-Washed Flow (`LaundryView.tsx`, `i18n.tsx`)**:
+  - Always defaults to the earliest open date so booking takes one tap on your name (or tap any date on the calendar, then tap your name).
+  - Removed extra controls (day `<` `>` buttons, duplicate Today button, status pill, and empty placeholder box), leaving a compact 1-line date header with a small jump-back pill when viewing another date.
+  - Added a direct **Today Has Washed** bar below the booking card when today is not yet washed: 1-tap **`[Name] 今天已洗完`** if someone is scheduled today, or a collapsible **`標記今天已洗`** drawer if today is open.
+- **More Compact Calendar (`LaundryView.tsx`)**:
+  - Reduced minimum day cell height (`42px` on mobile, `64px` on desktop) and tightened header, legend, and grid spacing so both the calendar and actions fit on screen with less scrolling.
+  - Kept cells auto-expanding so dates with one or multiple names always display every name clearly.
