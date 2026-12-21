@@ -102,8 +102,8 @@ def unwash_laundry_request(request_id: int, db: Session = Depends(get_db)) -> La
     if req is None or req.status != "washed":
         raise HTTPException(status_code=404, detail="Washed laundry record not found")
     target_date = req.target_date
-    # Past dates should not keep a leftover active booking after undoing washed status
-    req.status = "cancelled" if target_date < _local_today() else "active"
+    # Remove the record completely so undoing washed status does not leave a leftover booking
+    req.status = "cancelled"
     req.washed_at = None
     db.commit()
     return get_laundry_day(db, target_date)
