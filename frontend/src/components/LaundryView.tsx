@@ -89,7 +89,6 @@ export function LaundryView({
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const initializedDateRef = useRef(false);
 
   const showToast = useCallback((next: ToastState) => {
     setToast(next);
@@ -137,13 +136,6 @@ export function LaundryView({
       );
       const nextEarliest = findEarliestBookableDate(lookaheadRes.days, todayStr);
       setEarliestDate(nextEarliest);
-      if (!initializedDateRef.current) {
-        initializedDateRef.current = true;
-        const parsed = parseYMD(nextEarliest);
-        setSelectedDate(nextEarliest);
-        setViewYear(parsed.getFullYear());
-        setViewMonth(parsed.getMonth());
-      }
     } catch {
       // ignore lookahead error; main calendar handles error display
     }
@@ -188,11 +180,15 @@ export function LaundryView({
   const { firstWeekday, daysInMonth, monthLabel } = useMemo(() => {
     const first = new Date(viewYear, viewMonth, 1);
     return {
-      firstWeekday: first.getDay(),
+      firstWeekday: (first.getDay() + 6) % 7,
       daysInMonth: new Date(viewYear, viewMonth + 1, 0).getDate(),
       monthLabel: first.toLocaleString(locale, { month: "long", year: "numeric" }),
     };
   }, [viewYear, viewMonth, locale]);
+  const calendarWeekdays = useMemo(
+    () => [...weekdays.slice(1), weekdays[0]],
+    [weekdays]
+  );
 
   function selectDateAndSyncMonth(ymd: string, scrollOnMobile = false) {
     const parsed = parseYMD(ymd);
@@ -400,9 +396,9 @@ export function LaundryView({
               </div>
             ) : (
               <div className="space-y-3">
-                {/* Book Section: single row of all users */}
-                <div>
-                  <p className="text-xs font-semibold text-slate-400 mb-1.5 flex items-center gap-1.5">
+                {/* Book Section: blue-tinted card + single row of all users */}
+                <div className="rounded-xl bg-blue-950/35 border border-blue-500/35 p-2.5">
+                  <p className="text-xs font-bold text-blue-300 mb-2 flex items-center gap-1.5">
                     <Shirt className="w-3.5 h-3.5 text-blue-400" />
                     {t.wantToWashTitle}
                   </p>
@@ -423,8 +419,8 @@ export function LaundryView({
                           }
                           className={`relative min-h-[48px] px-1.5 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
                             isRequested
-                              ? "bg-blue-600 border-blue-400 text-white shadow-sm shadow-blue-950/60"
-                              : "bg-[#1a2232] hover:bg-[#202b40] border-blue-500/30 border-b-[3px] text-slate-100"
+                              ? "bg-blue-600 border-blue-300 text-white shadow-sm shadow-blue-950/60"
+                              : "bg-[#162238] hover:bg-[#1c2d4a] border-blue-400/35 border-b-[3px] text-slate-100"
                           }`}
                         >
                           {isRequested && (
@@ -439,9 +435,9 @@ export function LaundryView({
                   </div>
                 </div>
 
-                {/* Mark Washed Section: single row of all users */}
-                <div>
-                  <p className="text-xs font-semibold text-slate-400 mb-1.5 flex items-center gap-1.5">
+                {/* Mark Washed Section: emerald-tinted card + single row of all users */}
+                <div className="rounded-xl bg-emerald-950/35 border border-emerald-500/35 p-2.5">
+                  <p className="text-xs font-bold text-emerald-300 mb-2 flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                     {t.markWashedTitle}
                   </p>
@@ -462,8 +458,8 @@ export function LaundryView({
                           }
                           className={`relative min-h-[48px] px-1.5 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
                             isUserWashed
-                              ? "bg-emerald-600 border-emerald-400 text-white shadow-sm shadow-emerald-950/60"
-                              : "bg-[#12161c] hover:bg-emerald-950/50 border-emerald-700/40 border-b-[3px] text-slate-100"
+                              ? "bg-emerald-600 border-emerald-300 text-white shadow-sm shadow-emerald-950/60"
+                              : "bg-[#11241e] hover:bg-[#173129] border-emerald-500/35 border-b-[3px] text-slate-100"
                           }`}
                         >
                           {isUserWashed && (
@@ -541,7 +537,7 @@ export function LaundryView({
           </div>
 
           <div className="grid grid-cols-7 gap-0.5 sm:gap-1 mb-0.5">
-            {weekdays.map((wd) => (
+            {calendarWeekdays.map((wd) => (
               <div
                 key={wd}
                 className="text-center text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase py-0.5"
@@ -573,18 +569,28 @@ export function LaundryView({
                   onClick={() => selectDateAndSyncMonth(dateStr, true)}
                   className={`min-h-[42px] sm:min-h-[64px] p-0.5 sm:p-1.5 rounded-md sm:rounded-lg border text-left flex flex-col justify-start gap-0.5 transition active:scale-[0.97] ${
                     isSelected
-                      ? "border-slate-200 ring-2 ring-slate-200/25 bg-[#1b2230]"
-                      : info?.state === "washed"
-                        ? "border-emerald-800/60 bg-emerald-950/25 hover:border-emerald-600/70"
-                        : isEarliest
-                          ? "border-blue-500/50 bg-blue-950/20 hover:border-blue-400/70"
-                          : "border-[#252c38] hover:border-[#364154] bg-[#13171d]"
+                      ? "border-slate-100 ring-2 ring-slate-100/30 bg-[#1b2230]"
+                      : isToday
+                        ? "border-amber-400/80 ring-1 ring-amber-400/30 bg-amber-950/20 hover:border-amber-300"
+                        : isPast
+                          ? info?.state === "washed"
+                            ? "border-emerald-900/40 bg-[#101419] opacity-55 hover:opacity-80"
+                            : "border-[#1c212b] bg-[#101318] opacity-50 hover:opacity-75"
+                          : info?.state === "washed"
+                            ? "border-emerald-800/60 bg-emerald-950/25 hover:border-emerald-600/70"
+                            : isEarliest
+                              ? "border-blue-500/50 bg-blue-950/20 hover:border-blue-400/70"
+                              : "border-[#252c38] hover:border-[#364154] bg-[#13171d]"
                   }`}
                 >
                   <div className="flex items-center justify-between w-full">
                     <span
                       className={`text-[10px] sm:text-xs font-bold w-4 h-4 sm:w-5 sm:h-5 rounded-full flex items-center justify-center leading-none ${
-                        isToday ? "bg-slate-100 text-slate-950" : "text-slate-300"
+                        isToday
+                          ? "bg-amber-400 text-slate-950 font-extrabold shadow-sm shadow-amber-500/40"
+                          : isPast
+                            ? "text-slate-500"
+                            : "text-slate-200"
                       }`}
                     >
                       {dayNum}

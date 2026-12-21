@@ -119,11 +119,15 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
   const { firstWeekday, daysInMonth, monthLabel } = useMemo(() => {
     const first = new Date(viewYear, viewMonth, 1);
     return {
-      firstWeekday: first.getDay(),
+      firstWeekday: (first.getDay() + 6) % 7,
       daysInMonth: new Date(viewYear, viewMonth + 1, 0).getDate(),
       monthLabel: first.toLocaleString(locale, { month: "long", year: "numeric" }),
     };
   }, [viewYear, viewMonth, locale]);
+  const calendarWeekdays = useMemo(
+    () => [...weekdays.slice(1), weekdays[0]],
+    [weekdays]
+  );
 
   function prevMonth() {
     const nextY = viewMonth === 0 ? viewYear - 1 : viewYear;
@@ -500,7 +504,7 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
 
         {/* Weekday Headers */}
         <div className="grid grid-cols-7 gap-0.5 sm:gap-1.5">
-          {weekdays.map((wd) => (
+          {calendarWeekdays.map((wd) => (
             <div
               key={wd}
               className="text-center text-xs font-semibold text-slate-500 uppercase py-1"
