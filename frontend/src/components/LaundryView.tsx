@@ -17,6 +17,7 @@ import { api } from "../api/client";
 import { useI18n } from "../i18n";
 import type { LaundryCalendarResponse, LaundryDay, User } from "../types";
 import { addDaysYMD, formatYMD, getMonthBounds, parseYMD } from "../utils/date";
+import { ConfirmModal } from "./ConfirmModal";
 
 interface LaundryViewProps {
   users: User[];
@@ -55,7 +56,7 @@ export function LaundryView({
   debugMode,
   onOpenSettings,
 }: LaundryViewProps) {
-  const { t, weekdays, locale } = useI18n();
+  const { lang, t, weekdays, locale } = useI18n();
   const todayStr = serverToday;
   const initialToday = parseYMD(todayStr);
 
@@ -70,6 +71,10 @@ export function LaundryView({
   const [error, setError] = useState<string | null>(null);
   const [showOtherWashers, setShowOtherWashers] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [pendingRestWarning, setPendingRestWarning] = useState<{
+    user: User;
+    adjacentDates: string[];
+  } | null>(null);
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -96,6 +101,7 @@ export function LaundryView({
 
   useEffect(() => {
     setShowOtherWashers(false);
+    setPendingRestWarning(null);
   }, [selectedDate]);
 
   const loadMonthData = useCallback(async () => {
@@ -103,7 +109,8 @@ export function LaundryView({
     setLoading(true);
     setError(null);
     try {
-      const calRes = await api.getLaundryCalendar(start, end);
+      // Include 1 extra day on each side so adjacent-day rest checks work on the 1st and last day of the month
+      const calRes = await api.getLaundryCalendar(addDaysYMD(start, -1), addDaysYMD(end, 1));
       setCalendar(calRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.loadLaundryError);
@@ -213,25 +220,49 @@ export function LaundryView({
     selectDateAndSyncMonth(formatYMD(cur));
   }
 
-  async function handleToggleRequest(u: User) {
-    const cand = candidateByUserId.get(u.id);
+  async function submitLaundryRequest(u: User) {
     setBusy(true);
     setError(null);
     try {
-      if (cand) {
-        await api.cancelLaundryRequest(cand.request_id);
-        await reloadAll();
-        showToast({ message: t.toastCancelled(u.name, selectedDate) });
-      } else {
-        await api.requestLaundryDate(u.id, selectedDate);
-        await reloadAll();
-        showToast({ message: t.toastRequested(u.name, selectedDate) });
-      }
+      await api.requestLaundryDate(u.id, selectedDate);
+      await reloadAll();
+      showToast({ message: t.toastRequested(u.name, selectedDate) });
     } catch (err) {
       setError(err instanceof Error ? err.message : t.actionFailed);
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleToggleRequest(u: User) {
+    const cand = candidateByUserId.get(u.id);
+    if (cand) {
+      setBusy(true);
+      setError(null);
+      try {
+        await api.cancelLaundryRequest(cand.request_id);
+        await reloadAll();
+        showToast({ message: t.toastCancelled(u.name, selectedDate) });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t.actionFailed);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    const adjacentDates = [addDaysYMD(selectedDate, -1), addDaysYMD(selectedDate, 1)].filter(
+      (d) => {
+        const info = dayMap.get(d);
+        return info?.state === "washed" || info?.state === "scheduled";
+      }
+    );
+    if (adjacentDates.length > 0) {
+      setPendingRestWarning({ user: u, adjacentDates });
+      return;
+    }
+
+    await submitLaundryRequest(u);
   }
 
   async function handleMarkWashed(u: { id: number; name: string }) {
@@ -266,6 +297,7 @@ export function LaundryView({
   }
 
   const userGridCols = users.length === 1 ? "grid-cols-1" : "grid-cols-2";
+  const isPastDate = selectedDate < todayStr;
   const isFutureDate = selectedDate > todayStr;
   const scheduledWinner = selectedDay?.state === "scheduled" ? selectedDay.winner : null;
   const otherUsersForWash = scheduledWinner
@@ -569,12 +601,12 @@ export function LaundryView({
                         )}
                       </div>
                     )}
-                    {wantToWashSection}
+                    {!isPastDate && wantToWashSection}
                   </>
                 ) : (
                   <>
-                    {/* Future date or open Today/Past: Want to Wash first, then Mark Washed (hidden for future dates) */}
-                    {wantToWashSection}
+                    {/* Future date or open Today/Past: Want to Wash (hidden for past dates), then Mark Washed (hidden for future dates) */}
+                    {!isPastDate && wantToWashSection}
                     {!isFutureDate && (
                       <div>
                         <p className="text-xs font-semibold text-slate-400 mb-2 flex items-center gap-1.5">
@@ -876,6 +908,25 @@ export function LaundryView({
             </div>
           </div>
         </div>
+      )}
+      {pendingRestWarning && (
+        <ConfirmModal
+          title={t.restDayWarningTitle}
+          message={t.restDayWarningConfirm(
+            selectedDate,
+            pendingRestWarning.adjacentDates.join(lang === "zh-Hant" ? "、" : ", ")
+          )}
+          cancelLabel={t.cancelBtn}
+          confirmLabel={t.confirmBookAnywayBtn}
+          tone="warning"
+          busy={busy}
+          onCancel={() => setPendingRestWarning(null)}
+          onConfirm={() => {
+            const targetUser = pendingRestWarning.user;
+            setPendingRestWarning(null);
+            void submitLaundryRequest(targetUser);
+          }}
+        />
       )}
     </div>
   );

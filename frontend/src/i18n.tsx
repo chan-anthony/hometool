@@ -63,6 +63,10 @@ const translations = {
     toastRequested: (name: string, date: string) => `已為 ${name} 預約 ${date}`,
     toastCancelled: (name: string, date: string) => `已取消 ${name} 的 ${date} 預約`,
     toastUndone: (date: string) => `已取消 ${date} 的已洗標記`,
+    restDayWarningTitle: '間隔不足 1 天休息日',
+    restDayWarningConfirm: (date: string, adjacentDates: string) =>
+      `相鄰日期（${adjacentDates}）已有洗衣紀錄或預約，確定仍要預約 ${date} 嗎？`,
+    confirmBookAnywayBtn: '仍要預約',
     recentLaundryHistory: '最近洗衣紀錄',
     noCompletedWashes: '尚未有已完成的洗衣紀錄。',
     loadingHistory: '載入紀錄中...',
@@ -284,6 +288,10 @@ const translations = {
     toastRequested: (name: string, date: string) => `Requested ${date} for ${name}`,
     toastCancelled: (name: string, date: string) => `Cancelled ${name}'s request for ${date}`,
     toastUndone: (date: string) => `Undid washed status for ${date}`,
+    restDayWarningTitle: 'Less Than 1 Rest Day',
+    restDayWarningConfirm: (date: string, adjacentDates: string) =>
+      `Adjacent date (${adjacentDates}) already has a wash or booking. Still book ${date}?`,
+    confirmBookAnywayBtn: 'Book Anyway',
     recentLaundryHistory: 'Recent Laundry History',
     noCompletedWashes: 'No completed washes logged yet.',
     loadingHistory: 'Loading history...',

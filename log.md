@@ -182,3 +182,17 @@ A simple self-hosted family app running in **Docker Compose** with two tools:
   - Updated `.gitignore` so `ntfy/config/server.yml` is tracked while `ntfy/ntfy_cache/`, `ntfy/ntfy_lib/`, and `*.db` files stay ignored.
 - **Updated Setup Guides (`README.md` & `ntfy/README.md`)**:
   - Added step-by-step instructions to create a `hometools` publisher user + `NTFY_TOKEN`, a shared `family` user for the Phone App and Web App (with optional per-person accounts), and common user/token commands.
+
+---
+
+## 2026-12-21 — PWA MIME Fixes, Past Laundry Dates & Rest-Day Booking Warning
+
+### Changes Made
+- **PWA Manifest & Service Worker Fixes**:
+  - Updated FastAPI (`backend/app/main.py`) to serve `/manifest.webmanifest` as `application/manifest+json` and `/sw.js` as `application/javascript` with `Cache-Control: no-cache`.
+  - Updated `frontend/public/manifest.webmanifest` with `"id": "/"` and separate `"any"` / `"maskable"` PNG icon entries.
+- **Hide Laundry Appointments for Past Dates**:
+  - When the selected date is before today (`selectedDate < today`), hid the **`想洗衫（點名字預約 / 取消）`** section so past dates only show mark-washed / undo actions.
+- **1-Rest-Day Booking Warning Popup**:
+  - When booking a laundry date whose previous day or next day already has a wash or booking, a warning popup now asks for confirmation before booking.
+  - Loaded 1 extra day before and after each calendar month so the check also works on the 1st and last day of the month.
