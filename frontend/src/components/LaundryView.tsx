@@ -34,7 +34,7 @@ interface ToastState {
 function findEarliestBookableDate(days: LaundryDay[], todayStr: string): string {
   const blocked = new Set<string>();
   for (const d of days) {
-    if (d.state === "washed" || d.state === "scheduled") {
+    if (d.state === "washed" || (d.state === "scheduled" && d.target_date >= todayStr)) {
       blocked.add(addDaysYMD(d.target_date, -1));
       blocked.add(d.target_date);
       blocked.add(addDaysYMD(d.target_date, 1));
@@ -214,12 +214,6 @@ export function LaundryView({
     selectDateAndSyncMonth(todayStr);
   }
 
-  function stepSelectedDate(deltaDays: number) {
-    const cur = parseYMD(selectedDate);
-    cur.setDate(cur.getDate() + deltaDays);
-    selectDateAndSyncMonth(formatYMD(cur));
-  }
-
   async function submitLaundryRequest(u: User) {
     setBusy(true);
     setError(null);
@@ -254,7 +248,10 @@ export function LaundryView({
     const adjacentDates = [addDaysYMD(selectedDate, -1), addDaysYMD(selectedDate, 1)].filter(
       (d) => {
         const info = dayMap.get(d);
-        return info?.state === "washed" || info?.state === "scheduled";
+        return (
+          info?.state === "washed" ||
+          (info?.state === "scheduled" && d >= todayStr)
+        );
       }
     );
     if (adjacentDates.length > 0) {
@@ -400,9 +397,8 @@ export function LaundryView({
         {/* Selected Day Key Info & Big One-Tap Actions (Top on mobile, Right column on desktop) */}
         <div ref={panelRef} className="order-1 lg:order-2 scroll-mt-20">
           <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5 space-y-4">
-            {/* Quick Today & Earliest Bookable Date Buttons + Date Header */}
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
+            {/* Quick Today & Earliest Bookable Date Buttons */}
+            <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => selectDateAndSyncMonth(todayStr)}
@@ -426,51 +422,6 @@ export function LaundryView({
                   {t.earliestBookable(earliestDaysAfter)}
                 </button>
               </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    {t.selectedDate}
-                  </p>
-                  <div className="flex items-center gap-2 mt-1">
-                    <button
-                      type="button"
-                      onClick={() => stepSelectedDate(-1)}
-                      className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-[#1d222c] border border-[#2b3344] text-slate-300 hover:bg-[#252c39] active:scale-95 transition"
-                      aria-label="Previous day"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <h3 className="text-xl font-bold text-slate-100 tabular-nums">
-                      {selectedDate}
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => stepSelectedDate(1)}
-                      className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-[#1d222c] border border-[#2b3344] text-slate-300 hover:bg-[#252c39] active:scale-95 transition"
-                      aria-label="Next day"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-                <span
-                  className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
-                    selectedDay?.state === "washed"
-                      ? "bg-emerald-950/80 text-emerald-300 border border-emerald-700/60"
-                      : selectedDay?.state === "scheduled"
-                        ? "bg-blue-950/80 text-blue-300 border border-blue-700/60"
-                        : "bg-[#1d222c] text-slate-400 border border-[#2b3344]"
-                  }`}
-                >
-                  {selectedDay?.state === "washed"
-                    ? t.washed
-                    : selectedDay?.state === "scheduled"
-                      ? t.scheduled
-                      : t.open}
-                </span>
-              </div>
-            </div>
 
             {/* Key Info At-a-Glance: Who washed / Who should wash */}
             {selectedDay?.state === "washed" && selectedDay.winner ? (
@@ -808,6 +759,7 @@ export function LaundryView({
               <p>{t.debugRule2}</p>
               <p>{t.debugRule3}</p>
               <p>{t.debugRule4}</p>
+              <p>{t.debugRule5}</p>
             </div>
 
             {/* Live Ranking for Selected Date */}

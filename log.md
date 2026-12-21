@@ -221,3 +221,17 @@ A simple self-hosted family app running in **Docker Compose** with two tools:
   - Made **`今天`** and **`最快可預約 (N天後)`** a full-width 2-column row (`46px` tall, larger bold text) so they are easy to tap with one thumb on phones.
 - **Bigger Day Step Buttons**:
   - Enlarged the `<` and `>` previous/next day buttons to `38×38px` for easier tapping on mobile.
+
+---
+
+## 2026-12-21 — Cleaner Laundry Panel & Past Unwashed Booking Fix
+
+### Changes Made
+- **Removed Selected Date Header (`LaundryView.tsx`)**:
+  - Removed the **`已選日期`** label, `< date >` stepper buttons, and status pill from the laundry action panel since users can pick dates directly on the calendar or use the quick Today / Earliest Open buttons.
+  - Cleaned up the unused `stepSelectedDate` helper and `selectedDate` translation key.
+- **Ignore Past Unwashed Bookings for Earliest Open & Rest-Day Warning**:
+  - Updated `findEarliestBookableDate` and the 1-rest-day booking warning so past bookings that were never marked washed (`target_date < today`) no longer block today or the earliest bookable date.
+  - Actual past washed days and today/future bookings still keep the 1-rest-day gap.
+- **Updated Debug Rules (`i18n.tsx`)**:
+  - Added a simple rule #5 in both Traditional Chinese and English explaining that past unwashed bookings do not count or block today / the earliest open date.
