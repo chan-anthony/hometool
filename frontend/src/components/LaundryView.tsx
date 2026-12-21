@@ -87,7 +87,6 @@ export function LaundryView({
     adjacentDates: string[];
   } | null>(null);
 
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((next: ToastState) => {
@@ -190,14 +189,11 @@ export function LaundryView({
     [weekdays]
   );
 
-  function selectDateAndSyncMonth(ymd: string, scrollOnMobile = false) {
+  function selectDateAndSyncMonth(ymd: string) {
     const parsed = parseYMD(ymd);
     setSelectedDate(ymd);
     setViewYear(parsed.getFullYear());
     setViewMonth(parsed.getMonth());
-    if (scrollOnMobile && window.innerWidth < 1024 && panelRef.current) {
-      panelRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
   }
 
   function prevMonth() {
@@ -319,33 +315,35 @@ export function LaundryView({
 
   return (
     <div className="space-y-3 sm:space-y-4">
-      {/* Action Confirmation Toast */}
+      {/* Action Confirmation Toast (Floating Overlay Layer) */}
       {toast && (
-        <div className="sticky top-16 z-10 rounded-2xl bg-emerald-950/95 backdrop-blur border border-emerald-600/60 px-4 py-3 flex items-center justify-between gap-3 text-sm text-emerald-100 shadow-lg">
-          <div className="flex items-center gap-2 min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="font-medium truncate">{toast.message}</span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {toast.undoRequestId !== undefined && (
+        <div className="fixed top-[72px] inset-x-0 z-40 px-3 sm:px-4 pointer-events-none">
+          <div className="max-w-lg mx-auto pointer-events-auto rounded-2xl bg-emerald-950/95 backdrop-blur border border-emerald-500/60 px-4 py-3 flex items-center justify-between gap-3 text-sm text-emerald-100 shadow-2xl">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-medium truncate">{toast.message}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {toast.undoRequestId !== undefined && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleUndoWashed(toast.undoRequestId!)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 border border-amber-400/50 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/30 active:scale-95 transition"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  {t.undoShort}
+                </button>
+              )}
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => void handleUndoWashed(toast.undoRequestId!)}
-                className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 border border-amber-400/50 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/30 active:scale-95 transition"
+                onClick={() => setToast(null)}
+                className="p-1 text-emerald-300/70 hover:text-emerald-100"
+                aria-label="Close"
               >
-                <RotateCcw className="w-3 h-3" />
-                {t.undoShort}
+                <X className="w-4 h-4" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              className="p-1 text-emerald-300/70 hover:text-emerald-100"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            </div>
           </div>
         </div>
       )}
@@ -358,7 +356,7 @@ export function LaundryView({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-5">
         {/* Selected Day Actions (Bottom on mobile, Right column on desktop) */}
-        <div ref={panelRef} className="order-2 lg:order-2 scroll-mt-20 space-y-3">
+        <div className="order-2 lg:order-2 space-y-3">
           <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5 space-y-4">
             {/* Compact Selected Date Header */}
             <div className="flex items-center justify-between gap-2">
@@ -396,12 +394,14 @@ export function LaundryView({
               </div>
             ) : (
               <div className="space-y-3">
-                {/* Book Section: blue-tinted card + single row of all users */}
-                <div className="rounded-xl bg-blue-950/35 border border-blue-500/35 p-2.5">
-                  <p className="text-xs font-bold text-blue-300 mb-2 flex items-center gap-1.5">
-                    <Shirt className="w-3.5 h-3.5 text-blue-400" />
-                    {t.wantToWashTitle}
-                  </p>
+                {/* Book Section: warm amber theme */}
+                <div className="rounded-xl bg-amber-950/45 border border-amber-500/45 border-l-4 border-l-amber-400 p-2.5">
+                  <div className="mb-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs font-extrabold text-amber-200">
+                      <Shirt className="w-3.5 h-3.5 text-amber-300" />
+                      {t.wantToWashTitle}
+                    </span>
+                  </div>
                   <div className="grid gap-1.5" style={userRowStyle}>
                     {users.map((u) => {
                       const isRequested = candidateByUserId.has(u.id);
@@ -419,12 +419,12 @@ export function LaundryView({
                           }
                           className={`relative min-h-[48px] px-1.5 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
                             isRequested
-                              ? "bg-blue-600 border-blue-300 text-white shadow-sm shadow-blue-950/60"
-                              : "bg-[#162238] hover:bg-[#1c2d4a] border-blue-400/35 border-b-[3px] text-slate-100"
+                              ? "bg-amber-400 border-amber-200 text-slate-950 shadow-md shadow-amber-950/70"
+                              : "bg-[#261f16] hover:bg-[#33291c] border-amber-500/40 border-b-[3px] text-amber-50"
                           }`}
                         >
                           {isRequested && (
-                            <Check className="absolute top-1 right-1 w-3 h-3 stroke-[3] text-blue-100" />
+                            <Check className="absolute top-1 right-1 w-3 h-3 stroke-[3] text-slate-950" />
                           )}
                           <span className={`${fontClass} font-bold leading-tight truncate w-full`}>
                             {u.name}
@@ -435,12 +435,14 @@ export function LaundryView({
                   </div>
                 </div>
 
-                {/* Mark Washed Section: emerald-tinted card + single row of all users */}
-                <div className="rounded-xl bg-emerald-950/35 border border-emerald-500/35 p-2.5">
-                  <p className="text-xs font-bold text-emerald-300 mb-2 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    {t.markWashedTitle}
-                  </p>
+                {/* Mark Washed Section: cool emerald theme */}
+                <div className="rounded-xl bg-emerald-950/50 border border-emerald-500/45 border-l-4 border-l-emerald-400 p-2.5">
+                  <div className="mb-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-xs font-extrabold text-emerald-200">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+                      {t.markWashedTitle}
+                    </span>
+                  </div>
                   <div className="grid gap-1.5" style={userRowStyle}>
                     {users.map((u) => {
                       const isUserWashed = washedUserId === u.id;
@@ -458,12 +460,12 @@ export function LaundryView({
                           }
                           className={`relative min-h-[48px] px-1.5 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
                             isUserWashed
-                              ? "bg-emerald-600 border-emerald-300 text-white shadow-sm shadow-emerald-950/60"
-                              : "bg-[#11241e] hover:bg-[#173129] border-emerald-500/35 border-b-[3px] text-slate-100"
+                              ? "bg-emerald-500 border-emerald-200 text-white shadow-md shadow-emerald-950/70"
+                              : "bg-[#11241e] hover:bg-[#17332a] border-emerald-500/40 border-b-[3px] text-emerald-50"
                           }`}
                         >
                           {isUserWashed && (
-                            <CheckCircle2 className="absolute top-1 right-1 w-3 h-3 text-emerald-100" />
+                            <CheckCircle2 className="absolute top-1 right-1 w-3 h-3 text-white" />
                           )}
                           <span className={`${fontClass} font-bold leading-tight truncate w-full`}>
                             {u.name}
@@ -566,7 +568,7 @@ export function LaundryView({
                 <button
                   key={dateStr}
                   type="button"
-                  onClick={() => selectDateAndSyncMonth(dateStr, true)}
+                  onClick={() => selectDateAndSyncMonth(dateStr)}
                   className={`min-h-[42px] sm:min-h-[64px] p-0.5 sm:p-1.5 rounded-md sm:rounded-lg border text-left flex flex-col justify-start gap-0.5 transition active:scale-[0.97] ${
                     isSelected
                       ? "border-slate-100 ring-2 ring-slate-100/30 bg-[#1b2230]"

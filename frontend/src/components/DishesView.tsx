@@ -403,35 +403,37 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {/* Confirmation Toast */}
+      {/* Confirmation Toast (Floating Overlay Layer) */}
       {toast && (
-        <div className="rounded-2xl bg-emerald-950/90 border border-emerald-600/60 px-4 py-3 flex items-center justify-between gap-3 text-sm text-emerald-100 shadow-lg">
-          <div className="flex items-center gap-2 min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="font-medium truncate">{toast.message}</span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {toast.undoLogId !== undefined && toast.undoMeta && (
+        <div className="fixed top-[72px] inset-x-0 z-40 px-3 sm:px-4 pointer-events-none">
+          <div className="max-w-lg mx-auto pointer-events-auto rounded-2xl bg-emerald-950/95 backdrop-blur border border-emerald-500/60 px-4 py-3 flex items-center justify-between gap-3 text-sm text-emerald-100 shadow-2xl">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-medium truncate">{toast.message}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {toast.undoLogId !== undefined && toast.undoMeta && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void handleUndoLog(toast.undoLogId!, toast.undoMeta!.date, toast.undoMeta!.meal)
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 border border-amber-400/50 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/30 active:scale-95 transition"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  {t.undoShort}
+                </button>
+              )}
               <button
                 type="button"
-                disabled={busy}
-                onClick={() =>
-                  void handleUndoLog(toast.undoLogId!, toast.undoMeta!.date, toast.undoMeta!.meal)
-                }
-                className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 border border-amber-400/50 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/30 active:scale-95 transition"
+                onClick={() => setToast(null)}
+                className="p-1 text-emerald-300/70 hover:text-emerald-100"
+                aria-label="Close"
               >
-                <RotateCcw className="w-3 h-3" />
-                {t.undoShort}
+                <X className="w-4 h-4" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              className="p-1 text-emerald-300/70 hover:text-emerald-100"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            </div>
           </div>
         </div>
       )}
