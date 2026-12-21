@@ -64,7 +64,6 @@ export function LaundryView({
   const [viewMonth, setViewMonth] = useState(initialToday.getMonth());
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [earliestDate, setEarliestDate] = useState<string>(todayStr);
-  const [todayDay, setTodayDay] = useState<LaundryDay | null>(null);
 
   const [calendar, setCalendar] = useState<LaundryCalendarResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -129,9 +128,7 @@ export function LaundryView({
         addDaysYMD(todayStr, 45)
       );
       const nextEarliest = findEarliestBookableDate(lookaheadRes.days, todayStr);
-      const todayInfo = lookaheadRes.days.find((d) => d.target_date === todayStr) ?? null;
       setEarliestDate(nextEarliest);
-      setTodayDay(todayInfo);
       if (!initializedDateRef.current) {
         initializedDateRef.current = true;
         const parsed = parseYMD(nextEarliest);
@@ -307,11 +304,6 @@ export function LaundryView({
   const scheduledWinner = selectedDay?.state === "scheduled" ? selectedDay.winner : null;
   const otherUsersForWash = scheduledWinner
     ? users.filter((u) => u.id !== scheduledWinner.user.id)
-    : users;
-  const todayScheduledWinner = todayDay?.state === "scheduled" ? todayDay.winner : null;
-  const isTodayAlreadyWashed = todayDay?.state === "washed";
-  const otherUsersForTodayWash = todayScheduledWinner
-    ? users.filter((u) => u.id !== todayScheduledWinner.user.id)
     : users;
   const earliestDaysAfter = Math.max(
     0,
@@ -610,110 +602,6 @@ export function LaundryView({
               </div>
             )}
           </div>
-
-          {/* Quick 1-Tap "Today Has Washed" Bar when viewing another date */}
-          {users.length > 0 && selectedDate !== todayStr && !isTodayAlreadyWashed && (
-            <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-3.5 sm:p-4 space-y-2.5">
-              {todayScheduledWinner ? (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleMarkWashed(todayScheduledWinner.user, todayStr)}
-                    className="w-full min-h-[50px] px-4 py-2.5 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 border-2 border-emerald-600/70 text-emerald-100 font-bold text-sm sm:text-base active:scale-[0.98] disabled:opacity-50 transition flex items-center justify-center gap-2"
-                  >
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                    {t.markTodayWinnerWashedBtn(todayScheduledWinner.user.name)}
-                  </button>
-                  {otherUsersForTodayWash.length > 0 && (
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => setShowOtherWashers((prev) => !prev)}
-                        className="w-full py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 flex items-center justify-between transition"
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                          {t.someoneElseWashed}
-                        </span>
-                        {showOtherWashers ? (
-                          <ChevronUp className="w-4 h-4" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4" />
-                        )}
-                      </button>
-                      {showOtherWashers && (
-                        <div
-                          className={`grid ${
-                            otherUsersForTodayWash.length === 1 ? "grid-cols-1" : "grid-cols-2"
-                          } gap-2 mt-2`}
-                        >
-                          {otherUsersForTodayWash.map((u) => (
-                            <button
-                              key={u.id}
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleMarkWashed(u, todayStr)}
-                              className="min-h-[46px] px-3 py-2 rounded-xl bg-[#12161c] hover:bg-emerald-950/50 border border-emerald-700/60 text-slate-100 active:scale-[0.97] disabled:opacity-50 transition flex items-center justify-between gap-2"
-                            >
-                              <span className="inline-flex items-center gap-2 min-w-0">
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: u.avatar_color }}
-                                />
-                                <span className="text-sm font-bold truncate">{u.name}</span>
-                              </span>
-                              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setShowTodayWashList((prev) => !prev)}
-                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-emerald-700/60 bg-[#121a19] hover:bg-emerald-950/50 text-sm font-bold text-emerald-200 flex items-center justify-between transition"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                      {t.markTodayWashedBtn}
-                    </span>
-                    {showTodayWashList ? (
-                      <ChevronUp className="w-4 h-4 text-emerald-400" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-emerald-400" />
-                    )}
-                  </button>
-                  {showTodayWashList && (
-                    <div className={`grid ${userGridCols} gap-2`}>
-                      {users.map((u) => (
-                        <button
-                          key={u.id}
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleMarkWashed(u, todayStr)}
-                          className="min-h-[48px] px-3 py-2 rounded-xl bg-[#12161c] hover:bg-emerald-950/50 border border-emerald-700/60 text-slate-100 active:scale-[0.97] disabled:opacity-50 transition flex items-center justify-between gap-2"
-                        >
-                          <span className="inline-flex items-center gap-2 min-w-0">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: u.avatar_color }}
-                            />
-                            <span className="text-sm font-bold truncate">{u.name}</span>
-                          </span>
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Monthly Calendar (Top on mobile, Left 2 columns on desktop) */}

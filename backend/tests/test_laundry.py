@@ -439,20 +439,36 @@ def test_laundry_error_and_conflict_edge_cases(client):
     assert client.get("/api/laundry/calendar?start_date=2026-12-20&end_date=2026-12-10").status_code == 400
     assert client.get("/api/laundry/calendar?start_date=2026-01-01&end_date=2026-07-01").status_code == 400
 
-    # Alice marks Dec 20 washed
-    res = client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-20"})
+    # Alice marks a future date washed
+    res = client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2099-12-20"})
     assert res.status_code == 200
     washed_req_id = res.json()["winner"]["request_id"]
 
     # Bob cannot request or mark washed a date already washed by Alice
-    assert client.post("/api/laundry/requests", json={"user_id": bob["id"], "target_date": "2026-12-20"}).status_code == 409
-    assert client.post("/api/laundry/mark-washed", json={"user_id": bob["id"], "target_date": "2026-12-20"}).status_code == 409
+    assert client.post("/api/laundry/requests", json={"user_id": bob["id"], "target_date": "2099-12-20"}).status_code == 409
+    assert client.post("/api/laundry/mark-washed", json={"user_id": bob["id"], "target_date": "2099-12-20"}).status_code == 409
 
     # Cannot delete/cancel a washed record directly; must unwash first
     assert client.delete(f"/api/laundry/requests/{washed_req_id}").status_code == 409
     assert client.post(f"/api/laundry/requests/{washed_req_id}/unwash").status_code == 200
     assert client.delete(f"/api/laundry/requests/{washed_req_id}").status_code == 200
     assert client.delete(f"/api/laundry/requests/{washed_req_id}").status_code == 404
+
+
+def test_unwash_past_date_removes_schedule_record(client):
+    alice = _create_user(client, "Alice")
+
+    # Mark a past date as washed, then undo it -> should become open with no leftover booking
+    res = client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2020-01-10"})
+    assert res.status_code == 200
+    washed_req_id = res.json()["winner"]["request_id"]
+
+    unwash_res = client.post(f"/api/laundry/requests/{washed_req_id}/unwash")
+    assert unwash_res.status_code == 200
+    day = unwash_res.json()
+    assert day["state"] == "open"
+    assert day["winner"] is None
+    assert day["candidates"] == []
 
 
 def test_multiple_users_displaced_from_same_day_preserve_priority_order(client, db_session):
