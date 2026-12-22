@@ -60,6 +60,7 @@ interface UserDraft {
   notify_reminders: NotifyReminderSlot[];
   booking_reminder_days: number | null;
   booking_reminder_repeat_days: number | null;
+  notify_when_next_to_book: boolean;
   in_lunch_rotation: boolean;
   in_dinner_rotation: boolean;
 }
@@ -105,6 +106,7 @@ function isDraftDirty(user: User, draft: UserDraft): boolean {
     draft.ntfy_topic.trim() !== (user.ntfy_topic ?? "").trim() ||
     draft.booking_reminder_days !== (user.booking_reminder_days ?? null) ||
     draft.booking_reminder_repeat_days !== (user.booking_reminder_repeat_days ?? null) ||
+    draft.notify_when_next_to_book !== Boolean(user.notify_when_next_to_book) ||
     draft.in_lunch_rotation !== user.in_lunch_rotation ||
     draft.in_dinner_rotation !== user.in_dinner_rotation ||
     draftKey !== origKey
@@ -142,6 +144,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
   const [newReminders, setNewReminders] = useState<NotifyReminderSlot[]>(DEFAULT_REMINDERS);
   const [newBookingDays, setNewBookingDays] = useState<number | null>(null);
   const [newBookingRepeatDays, setNewBookingRepeatDays] = useState<number | null>(null);
+  const [newNotifyWhenNext, setNewNotifyWhenNext] = useState<boolean>(false);
   const [newCustom, setNewCustom] = useState<CustomReminderInput>({
     day_offset: 0,
     time: "19:00",
@@ -175,6 +178,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         notify_reminders: sortReminders(list),
         booking_reminder_days: u.booking_reminder_days ?? null,
         booking_reminder_repeat_days: u.booking_reminder_repeat_days ?? null,
+        notify_when_next_to_book: Boolean(u.notify_when_next_to_book),
         in_lunch_rotation: u.in_lunch_rotation,
         in_dinner_rotation: u.in_dinner_rotation,
       };
@@ -203,6 +207,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         booking_reminder_days: d.booking_reminder_days ?? 0,
         booking_reminder_repeat_days: d.booking_reminder_repeat_days ?? 0,
         booking_reminder_time: "00:00",
+        notify_when_next_to_book: d.notify_when_next_to_book,
         in_lunch_rotation: d.in_lunch_rotation,
         in_dinner_rotation: d.in_dinner_rotation,
       });
@@ -271,6 +276,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         booking_reminder_days: newBookingDays ?? 0,
         booking_reminder_repeat_days: newBookingRepeatDays ?? 0,
         booking_reminder_time: "00:00",
+        notify_when_next_to_book: newNotifyWhenNext,
         in_lunch_rotation: newLunch,
         in_dinner_rotation: newDinner,
       });
@@ -278,6 +284,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
       setNewReminders(DEFAULT_REMINDERS);
       setNewBookingDays(null);
       setNewBookingRepeatDays(null);
+      setNewNotifyWhenNext(false);
       setNewCustom({ day_offset: 0, time: "19:00" });
       setNewLunch(true);
       setNewDinner(true);
@@ -478,8 +485,10 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
   function renderBookingReminderCard(
     days: number | null,
     repeatDays: number | null,
+    notifyWhenNext: boolean,
     onChangeDays: (next: number | null) => void,
-    onChangeRepeat: (next: number | null) => void
+    onChangeRepeat: (next: number | null) => void,
+    onChangeNotifyWhenNext: (next: boolean) => void
   ) {
     const enabled = days !== null;
     const repeatOptions: { value: number | null; label: string }[] = [
@@ -490,93 +499,128 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     ];
     return (
       <div className="space-y-2.5 rounded-xl bg-amber-950/25 border border-amber-500/30 border-l-4 border-l-amber-400 p-3">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-bold text-amber-200 inline-flex items-center gap-1.5">
-            <CalendarClock className="w-3.5 h-3.5 text-amber-400" />
-            {t.bookingReminderTitle}
-          </p>
+        {/* Section Title */}
+        <p className="text-xs font-bold text-amber-200 inline-flex items-center gap-1.5">
+          <CalendarClock className="w-3.5 h-3.5 text-amber-400" />
+          {t.bookingReminderTitle}
+        </p>
+
+        {/* Option 1: Idle Days Reminder */}
+        <div className="rounded-lg bg-[#12161c]/80 border border-amber-500/20 p-2.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-amber-100">
+              {t.bookingReminderIdleLabel}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={enabled}
+              onClick={() => onChangeDays(enabled ? null : 7)}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition ${
+                enabled
+                  ? "bg-amber-400 border-amber-200"
+                  : "bg-[#1a202c] border-[#2d3545]"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full shadow-sm transition-transform ${
+                  enabled
+                    ? "translate-x-5 bg-slate-950"
+                    : "translate-x-1 bg-slate-400"
+                }`}
+              />
+            </button>
+          </div>
+
+          {enabled && (
+            <div className="space-y-2.5 pt-1 border-t border-amber-500/15">
+              <div className="flex items-center gap-2 flex-wrap text-xs font-semibold text-amber-100/90">
+                <span>{t.bookingReminderPrefix}</span>
+                <div className="inline-flex items-center rounded-xl border border-amber-500/40 bg-[#11141a] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => onChangeDays(Math.max(1, days - 1))}
+                    className="w-8 h-8 flex items-center justify-center text-amber-200 hover:bg-amber-950/60 active:bg-amber-900/60 font-bold text-base transition"
+                    aria-label="Decrease days"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={days}
+                    onChange={(e) => {
+                      const num = parseInt(e.target.value, 10);
+                      if (!Number.isNaN(num)) {
+                        onChangeDays(Math.max(1, Math.min(30, num)));
+                      }
+                    }}
+                    className="w-11 h-8 bg-transparent text-sm font-extrabold text-center text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onChangeDays(Math.min(30, days + 1))}
+                    className="w-8 h-8 flex items-center justify-center text-amber-200 hover:bg-amber-950/60 active:bg-amber-900/60 font-bold text-base transition"
+                    aria-label="Increase days"
+                  >
+                    +
+                  </button>
+                </div>
+                <span>{t.bookingReminderSuffix}</span>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-xs font-semibold text-amber-200/80">
+                  {t.bookingReminderRepeatLabel}
+                </span>
+                {repeatOptions.map((opt) => {
+                  const active = repeatDays === opt.value;
+                  return (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      onClick={() => onChangeRepeat(opt.value)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition active:scale-95 ${
+                        active
+                          ? "bg-amber-400 text-slate-950 border-amber-200 font-bold"
+                          : "bg-[#181d27] text-slate-300 border-[#2d3545] hover:border-amber-500/40"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Option 2: Next-Best-Candidate Opt-In */}
+        <div className="rounded-lg bg-[#12161c]/80 border border-amber-500/20 p-2.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-amber-100">
+            {t.notifyWhenNextLabel}
+          </span>
           <button
             type="button"
             role="switch"
-            aria-checked={enabled}
-            onClick={() => onChangeDays(enabled ? null : 7)}
+            aria-checked={notifyWhenNext}
+            onClick={() => onChangeNotifyWhenNext(!notifyWhenNext)}
             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition ${
-              enabled
+              notifyWhenNext
                 ? "bg-amber-400 border-amber-200"
                 : "bg-[#1a202c] border-[#2d3545]"
             }`}
           >
             <span
               className={`inline-block h-4 w-4 rounded-full shadow-sm transition-transform ${
-                enabled
+                notifyWhenNext
                   ? "translate-x-5 bg-slate-950"
                   : "translate-x-1 bg-slate-400"
               }`}
             />
           </button>
         </div>
-        {enabled && (
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2 flex-wrap text-xs font-semibold text-amber-100/90">
-              <span>{t.bookingReminderPrefix}</span>
-              <div className="inline-flex items-center rounded-xl border border-amber-500/40 bg-[#11141a] overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => onChangeDays(Math.max(1, days - 1))}
-                  className="w-8 h-8 flex items-center justify-center text-amber-200 hover:bg-amber-950/60 active:bg-amber-900/60 font-bold text-base transition"
-                  aria-label="Decrease days"
-                >
-                  −
-                </button>
-                <input
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={days}
-                  onChange={(e) => {
-                    const num = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(num)) {
-                      onChangeDays(Math.max(1, Math.min(30, num)));
-                    }
-                  }}
-                  className="w-11 h-8 bg-transparent text-sm font-extrabold text-center text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => onChangeDays(Math.min(30, days + 1))}
-                  className="w-8 h-8 flex items-center justify-center text-amber-200 hover:bg-amber-950/60 active:bg-amber-900/60 font-bold text-base transition"
-                  aria-label="Increase days"
-                >
-                  +
-                </button>
-              </div>
-              <span>{t.bookingReminderSuffix}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs font-semibold text-amber-200/80">
-                {t.bookingReminderRepeatLabel}
-              </span>
-              {repeatOptions.map((opt) => {
-                const active = repeatDays === opt.value;
-                return (
-                  <button
-                    key={String(opt.value)}
-                    type="button"
-                    onClick={() => onChangeRepeat(opt.value)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition active:scale-95 ${
-                      active
-                        ? "bg-amber-400 text-slate-950 border-amber-200 font-bold"
-                        : "bg-[#181d27] text-slate-300 border-[#2d3545] hover:border-amber-500/40"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </div>
     );
   }
@@ -658,8 +702,10 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
             {renderBookingReminderCard(
               newBookingDays,
               newBookingRepeatDays,
+              newNotifyWhenNext,
               setNewBookingDays,
-              setNewBookingRepeatDays
+              setNewBookingRepeatDays,
+              setNewNotifyWhenNext
             )}
 
             <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
@@ -853,8 +899,10 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                     {renderBookingReminderCard(
                       d.booking_reminder_days,
                       d.booking_reminder_repeat_days,
+                      d.notify_when_next_to_book,
                       (next) => updateDraft(u.id, { booking_reminder_days: next }),
-                      (next) => updateDraft(u.id, { booking_reminder_repeat_days: next })
+                      (next) => updateDraft(u.id, { booking_reminder_repeat_days: next }),
+                      (next) => updateDraft(u.id, { notify_when_next_to_book: next })
                     )}
 
                     {/* 4. Dishwashing Rotation */}

@@ -76,6 +76,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
         booking_reminder_days=booking_days,
         booking_reminder_repeat_days=booking_repeat_days,
         booking_reminder_time=payload.booking_reminder_time,
+        notify_when_next_to_book=payload.notify_when_next_to_book,
         in_lunch_rotation=payload.in_lunch_rotation,
         in_dinner_rotation=payload.in_dinner_rotation,
         lunch_count_offset=lunch_offset,
@@ -123,6 +124,8 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
         user.booking_reminder_repeat_days = rdays if rdays is not None and rdays > 0 else None
     if payload.booking_reminder_time is not None:
         user.booking_reminder_time = payload.booking_reminder_time
+    if payload.notify_when_next_to_book is not None:
+        user.notify_when_next_to_book = payload.notify_when_next_to_book
 
     now = utc_now()
     if payload.in_lunch_rotation is not None and payload.in_lunch_rotation != user.in_lunch_rotation:

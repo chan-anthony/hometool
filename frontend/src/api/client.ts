@@ -51,6 +51,7 @@ export const api = {
     booking_reminder_days?: number | null;
     booking_reminder_repeat_days?: number | null;
     booking_reminder_time?: string;
+    notify_when_next_to_book?: boolean;
     in_lunch_rotation?: boolean;
     in_dinner_rotation?: boolean;
   }) =>
@@ -69,6 +70,7 @@ export const api = {
       booking_reminder_days?: number | null;
       booking_reminder_repeat_days?: number | null;
       booking_reminder_time?: string;
+      notify_when_next_to_book?: boolean;
       in_lunch_rotation?: boolean;
       in_dinner_rotation?: boolean;
     }

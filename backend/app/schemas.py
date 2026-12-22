@@ -47,6 +47,7 @@ class UserCreate(BaseModel):
     booking_reminder_days: Optional[int] = Field(default=None, ge=0, le=30)
     booking_reminder_repeat_days: Optional[int] = Field(default=None, ge=0, le=30)
     booking_reminder_time: str = Field(default="00:00")
+    notify_when_next_to_book: bool = False
     in_lunch_rotation: bool = True
     in_dinner_rotation: bool = True
 
@@ -77,6 +78,7 @@ class UserUpdate(BaseModel):
     booking_reminder_days: Optional[int] = Field(default=None, ge=0, le=30)
     booking_reminder_repeat_days: Optional[int] = Field(default=None, ge=0, le=30)
     booking_reminder_time: Optional[str] = Field(default=None)
+    notify_when_next_to_book: Optional[bool] = None
     in_lunch_rotation: Optional[bool] = None
     in_dinner_rotation: Optional[bool] = None
 
@@ -112,6 +114,7 @@ class UserOut(BaseModel):
     booking_reminder_days: Optional[int]
     booking_reminder_repeat_days: Optional[int]
     booking_reminder_time: str
+    notify_when_next_to_book: bool
     in_lunch_rotation: bool
     in_dinner_rotation: bool
     lunch_count_offset: int

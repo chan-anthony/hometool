@@ -25,6 +25,7 @@ class User(Base):
     booking_reminder_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
     booking_reminder_repeat_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
     booking_reminder_time: Mapped[str] = mapped_column(String(5), nullable=False, default="00:00")
+    notify_when_next_to_book: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     in_lunch_rotation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     in_dinner_rotation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

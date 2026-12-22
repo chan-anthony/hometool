@@ -63,6 +63,12 @@ def _ensure_schema_columns() -> None:
                     text("ALTER TABLE users ADD COLUMN booking_reminder_time VARCHAR(5) NOT NULL DEFAULT '00:00'")
                 )
             logger.info("Added missing column users.booking_reminder_time")
+        if "notify_when_next_to_book" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN notify_when_next_to_book BOOLEAN NOT NULL DEFAULT FALSE")
+                )
+            logger.info("Added missing column users.notify_when_next_to_book")
 
 
 def _init_db_with_retry(max_attempts: int = 10, delay_seconds: float = 1.5) -> None:

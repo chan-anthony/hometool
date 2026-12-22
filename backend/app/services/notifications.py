@@ -275,6 +275,9 @@ def check_and_send_due_laundry_notifications(
             db.commit()
 
     sent_count += check_and_send_booking_reminders(db, now_local=now_local, sender=sender)
+    sent_count += check_and_send_next_candidate_booking_notifications(
+        db, now_local=now_local, sender=sender
+    )
     return sent_count
 
 
@@ -451,3 +454,134 @@ def check_and_send_booking_reminders(
         db.commit()
 
     return sent_count
+
+
+def check_and_send_next_candidate_booking_notifications(
+    db: Session,
+    now_local: Optional[datetime] = None,
+    sender=send_ntfy_message,
+) -> int:
+    """At 00:00, if no upcoming booking exists, notify the #1 longest-waiting user if they opted in."""
+    settings = get_settings()
+    tz = settings.zoneinfo
+    if now_local is None:
+        now_local = datetime.now(tz)
+    elif now_local.tzinfo is None:
+        now_local = now_local.replace(tzinfo=tz)
+    else:
+        now_local = now_local.astimezone(tz)
+
+    today = now_local.date()
+    day_start = datetime(today.year, today.month, today.day, 0, 0, 0, tzinfo=tz)
+    day_end = day_start + timedelta(days=1)
+    if not (day_start <= now_local < day_end):
+        return 0
+
+    # Only notify when the upcoming schedule is completely empty (>= today)
+    has_upcoming_booking = db.scalar(
+        select(LaundryRequest.id)
+        .where(
+            LaundryRequest.status == "active",
+            LaundryRequest.target_date >= today,
+        )
+        .limit(1)
+    )
+    if has_upcoming_booking is not None:
+        return 0
+
+    all_users = list(db.scalars(select(User).order_by(User.id.asc())).all())
+    if not all_users:
+        return 0
+
+    washed_rows = db.execute(
+        select(LaundryRequest.user_id, LaundryRequest.target_date)
+        .where(
+            LaundryRequest.status == "washed",
+            LaundryRequest.target_date <= today,
+        )
+        .order_by(LaundryRequest.target_date.asc())
+    ).all()
+    last_washed_by_user: dict[int, date] = {}
+    latest_global_wash: Optional[date] = None
+    for uid, w_date in washed_rows:
+        last_washed_by_user[uid] = w_date
+        if latest_global_wash is None or w_date > latest_global_wash:
+            latest_global_wash = w_date
+
+    # Rank all users by longest wait since last wash (never washed first)
+    all_users.sort(
+        key=lambda u: (
+            0 if u.id not in last_washed_by_user else 1,
+            last_washed_by_user.get(u.id) or date.min,
+            u.id,
+        )
+    )
+    best_user = all_users[0]
+    if not best_user.notify_when_next_to_book or not best_user.ntfy_topic:
+        return 0
+
+    best_last_washed = last_washed_by_user.get(best_user.id)
+    if best_last_washed == today:
+        return 0
+
+    # Deduplicate once per wash cycle (resets when any new wash is logged)
+    cycle_anchor = latest_global_wash or date.min
+    already_notified = db.scalar(
+        select(LaundryNotification.id)
+        .where(
+            LaundryNotification.user_id == best_user.id,
+            LaundryNotification.status == "next_candidate_sent",
+            LaundryNotification.target_date >= cycle_anchor,
+        )
+        .limit(1)
+    )
+    if already_notified is not None:
+        return 0
+
+    earliest_open = _find_earliest_open_date(db, today)
+    earliest_label = (
+        f"{_short_date_zh(earliest_open)}（今天）"
+        if earliest_open == today
+        else _short_date_zh(earliest_open)
+    )
+    title = "🧺 輪到你優先約洗衫啦～"
+    if best_last_washed is not None:
+        days_since = (today - best_last_washed).days
+        body = f"目前未有人預約（已 {days_since} 天未洗）｜📅 最快空檔：{earliest_label}"
+    else:
+        body = f"目前未有人預約｜📅 最快空檔：{earliest_label}"
+
+    ok, _, detail = sender(
+        topic=best_user.ntfy_topic,
+        title=title,
+        message=body,
+        tags="shirt,calendar",
+    )
+
+    db.add(
+        LaundryNotification(
+            target_date=today,
+            user_id=best_user.id,
+            lead_hours=0,
+            topic=best_user.ntfy_topic,
+            status="next_candidate_sent" if ok else "next_candidate_failed",
+            error_message=None if ok else detail,
+            sent_at=utc_now(),
+        )
+    )
+    db.commit()
+
+    if ok:
+        logger.info(
+            "Sent next-candidate booking notice to %s (earliest=%s)",
+            best_user.name,
+            earliest_open,
+        )
+        return 1
+
+    logger.warning(
+        "Failed next-candidate booking notice to %s: %s",
+        best_user.name,
+        detail,
+    )
+    return 0

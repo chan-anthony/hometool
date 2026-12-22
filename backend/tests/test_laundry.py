@@ -616,3 +616,60 @@ def test_booking_reminder_repeat_interval(client, db_session):
         == 1
     )
     assert "7 天" in sent_messages[-1][2]
+
+
+def test_next_best_candidate_booking_notification(client, db_session):
+    alice = client.post(
+        "/api/users",
+        json={"name": "Alice", "ntfy_topic": "family-alice", "notify_when_next_to_book": True},
+    ).json()
+    bob = client.post(
+        "/api/users",
+        json={"name": "Bob", "ntfy_topic": "family-bob", "notify_when_next_to_book": True},
+    ).json()
+    assert _create_user(client, "DefaultOff")["notify_when_next_to_book"] is False
+
+    # Alice washed Dec 10, Bob washed Dec 20 -> Alice is #1 next best candidate
+    client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-10"})
+    client.post("/api/laundry/mark-washed", json={"user_id": bob["id"], "target_date": "2026-12-20"})
+
+    # Give DefaultOff a recent wash so Alice is clearly #1
+    default_off_id = client.get("/api/users").json()[2]["id"]
+    client.post("/api/laundry/mark-washed", json={"user_id": default_off_id, "target_date": "2026-12-21"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+
+    # Dec 22 00:00 with empty schedule -> Alice gets notified once
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 22, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[0][0] == "family-alice"
+    assert "輪到你優先約洗衫啦" in sent_messages[0][1]
+    assert "12 天" in sent_messages[0][2]
+
+    # Dec 23 00:00 with no new wash -> deduplicated, does not spam Alice again
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 23, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+    # New wash on Dec 23 + upcoming booking on Dec 26 -> must NOT notify when schedule is not empty
+    client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-23"})
+    client.post("/api/laundry/requests", json={"user_id": bob["id"], "target_date": "2026-12-26"})
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 24, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
