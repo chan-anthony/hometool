@@ -140,7 +140,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
   // New user form (defaults to 07:00 on washing day)
   const [newName, setNewName] = useState("");
   const [newReminders, setNewReminders] = useState<NotifyReminderSlot[]>(DEFAULT_REMINDERS);
-  const [newBookingDays, setNewBookingDays] = useState<number | null>(7);
+  const [newBookingDays, setNewBookingDays] = useState<number | null>(null);
   const [newBookingRepeatDays, setNewBookingRepeatDays] = useState<number | null>(null);
   const [newCustom, setNewCustom] = useState<CustomReminderInput>({
     day_offset: 0,
@@ -276,7 +276,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
       });
       setNewName("");
       setNewReminders(DEFAULT_REMINDERS);
-      setNewBookingDays(7);
+      setNewBookingDays(null);
       setNewBookingRepeatDays(null);
       setNewCustom({ day_offset: 0, time: "19:00" });
       setNewLunch(true);

@@ -22,7 +22,7 @@ class User(Base):
     notify_lead_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=12)
     notify_lead_hours_list: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     notify_reminders: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    booking_reminder_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=7)
+    booking_reminder_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
     booking_reminder_repeat_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
     booking_reminder_time: Mapped[str] = mapped_column(String(5), nullable=False, default="00:00")
 

@@ -44,7 +44,7 @@ class UserCreate(BaseModel):
     ntfy_topic: Optional[str] = Field(default=None, max_length=120)
     notify_lead_hours: int = Field(default=12, ge=0, le=336)
     notify_reminders: Optional[list[NotifyReminderSlot]] = Field(default=None)
-    booking_reminder_days: Optional[int] = Field(default=7, ge=0, le=30)
+    booking_reminder_days: Optional[int] = Field(default=None, ge=0, le=30)
     booking_reminder_repeat_days: Optional[int] = Field(default=None, ge=0, le=30)
     booking_reminder_time: str = Field(default="00:00")
     in_lunch_rotation: bool = True

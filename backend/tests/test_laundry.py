@@ -503,12 +503,17 @@ def test_multiple_users_displaced_from_same_day_preserve_priority_order(client, 
 
 
 def test_booking_reminder_after_n_days_without_upcoming_booking(client, db_session):
-    # Default booking_reminder_days is 7 at 00:00
+    # Disabled by default for new users
+    default_user = _create_user(client, "DefaultOff", ntfy_topic="family-off")
+    assert default_user["booking_reminder_days"] is None
+
+    # Enable booking reminder at 7 days (triggers at 00:00)
     resp = client.post(
         "/api/users",
         json={
             "name": "Alice",
             "ntfy_topic": "family-alice",
+            "booking_reminder_days": 7,
         },
     )
     assert resp.status_code == 201
