@@ -204,7 +204,13 @@ def get_laundry_day(db: Session, target_date: date) -> LaundryDayOut:
     return resolve_laundry_day(target_date, requests, washed_dates_by_user)
 
 
-def create_laundry_request(db: Session, user_id: int, target_date: date) -> LaundryRequest:
+def create_laundry_request(
+    db: Session,
+    user_id: int,
+    target_date: date,
+    notification_sender=None,
+    today: Optional[date] = None,
+) -> LaundryRequest:
     user = db.get(User, user_id)
     if user is None:
         raise ValueError("User not found")
@@ -230,10 +236,40 @@ def create_laundry_request(db: Session, user_id: int, target_date: date) -> Laun
     if existing is not None:
         raise LookupError("You already marked this date")
 
+    prev_day = get_laundry_day(db, target_date)
+    prev_winner_id = (
+        prev_day.winner.user.id
+        if prev_day.state == "scheduled" and prev_day.winner is not None
+        else None
+    )
+
     req = LaundryRequest(user_id=user_id, target_date=target_date, status="active")
     db.add(req)
     db.commit()
     db.refresh(req)
+
+    if today is None:
+        today = datetime.now(get_settings().zoneinfo).date()
+
+    if prev_winner_id is not None and prev_winner_id != user_id and target_date >= today:
+        new_day = get_laundry_day(db, target_date)
+        if new_day.winner is not None and new_day.winner.user.id == user_id:
+            displaced_user = db.get(User, prev_winner_id)
+            if displaced_user is not None:
+                from app.services.notifications import (
+                    send_laundry_displaced_notification,
+                    send_ntfy_message,
+                )
+
+                sender_fn = notification_sender or send_ntfy_message
+                send_laundry_displaced_notification(
+                    db=db,
+                    displaced_user=displaced_user,
+                    new_winner_name=user.name,
+                    target_date=target_date,
+                    sender=sender_fn,
+                )
+
     return req
 
 

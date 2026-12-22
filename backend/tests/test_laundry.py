@@ -180,11 +180,12 @@ def test_mark_washed_delays_following_schedules_and_pushes_ntfy(client, db_sessi
     # Verify ntfy notifications were pushed in Traditional Chinese with new date + days after today
     assert len(sent_messages) == 3
     by_topic = {topic: (title, msg) for topic, title, msg in sent_messages}
-    assert "2026-12-22" in by_topic["family-bob"][0]
+    assert "洗衣日期已順延" in by_topic["family-bob"][0]
+    assert "12/22" in by_topic["family-bob"][1]
     assert "2 天後" in by_topic["family-bob"][1]
-    assert "2026-12-24" in by_topic["family-charlie"][0]
+    assert "12/24" in by_topic["family-charlie"][1]
     assert "4 天後" in by_topic["family-charlie"][1]
-    assert "2026-12-26" in by_topic["family-dave"][0]
+    assert "12/26" in by_topic["family-dave"][1]
     assert "6 天後" in by_topic["family-dave"][1]
 
     # Reschedule notification must NOT block the scheduled 07:00 reminder for Bob on Dec 22
@@ -499,3 +500,58 @@ def test_multiple_users_displaced_from_same_day_preserve_priority_order(client, 
 
     assert client.get("/api/laundry/day/2026-12-22").json()["winner"]["user"]["name"] == "Charlie"
     assert client.get("/api/laundry/day/2026-12-24").json()["winner"]["user"]["name"] == "Bob"
+
+
+def test_higher_priority_booking_notifies_previous_winner(client, db_session):
+    from datetime import date
+    from app.services.laundry import create_laundry_request
+
+    alice = _create_user(client, "Alice", ntfy_topic="family-alice")
+    bob = _create_user(client, "Bob", ntfy_topic="family-bob")
+    charlie = _create_user(client, "Charlie", ntfy_topic="family-charlie")
+
+    # Alice washed Dec 1, Bob washed Dec 10, Charlie washed Dec 15
+    client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-01"})
+    client.post("/api/laundry/mark-washed", json={"user_id": bob["id"], "target_date": "2026-12-10"})
+    client.post("/api/laundry/mark-washed", json={"user_id": charlie["id"], "target_date": "2026-12-15"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    # Bob books Dec 25 first -> no one displaced yet
+    create_laundry_request(
+        db_session,
+        user_id=bob["id"],
+        target_date=date(2026, 12, 25),
+        notification_sender=fake_sender,
+        today=date(2026, 12, 20),
+    )
+    assert len(sent_messages) == 0
+
+    # Charlie (lower priority than Bob) books Dec 25 -> Bob stays #1, so no notification
+    create_laundry_request(
+        db_session,
+        user_id=charlie["id"],
+        target_date=date(2026, 12, 25),
+        notification_sender=fake_sender,
+        today=date(2026, 12, 20),
+    )
+    assert len(sent_messages) == 0
+
+    # Alice (higher priority than Bob) books Dec 25 -> Alice becomes #1, Bob gets notified
+    create_laundry_request(
+        db_session,
+        user_id=alice["id"],
+        target_date=date(2026, 12, 25),
+        notification_sender=fake_sender,
+        today=date(2026, 12, 20),
+    )
+    assert len(sent_messages) == 1
+    topic, title, body = sent_messages[0]
+    assert topic == "family-bob"
+    assert "洗衣撞期" in title
+    assert "12/25" in title
+    assert "Alice" in body

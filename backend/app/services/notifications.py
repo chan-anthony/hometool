@@ -13,6 +13,12 @@ from app.services.laundry import get_laundry_calendar
 
 logger = logging.getLogger(__name__)
 
+_WEEKDAYS_SHORT_ZH = ("一", "二", "三", "四", "五", "六", "日")
+
+
+def _short_date_zh(d: date) -> str:
+    return f"{d.month}/{d.day} ({_WEEKDAYS_SHORT_ZH[d.weekday()]})"
+
 
 def _encode_header_value(value: str) -> str:
     try:
@@ -76,10 +82,10 @@ def send_laundry_rescheduled_notification(
     else:
         days_text = f"{days_after} 天後"
 
-    title = f"洗衣日期已順延：{new_date.isoformat()}（{days_text}）"
+    title = "🧺 洗衣日期已順延"
     body = (
-        f"Hi {affected_user.name}，因為 {washer_name} 已於 {washed_date.isoformat()} 洗衫，"
-        f"你的洗衣日期已由 {old_date.isoformat()} 順延至 {new_date.isoformat()}（{days_text}）。"
+        f"📅 {_short_date_zh(old_date)} → {_short_date_zh(new_date)}（{days_text}）\n"
+        f"原因：{washer_name} 已於 {_short_date_zh(washed_date)} 洗衫"
     )
 
     ok, _, detail = sender(
@@ -114,6 +120,56 @@ def send_laundry_rescheduled_notification(
             affected_user.name,
             old_date,
             new_date,
+            detail,
+        )
+    return ok
+
+
+def send_laundry_displaced_notification(
+    db: Session,
+    displaced_user: User,
+    new_winner_name: str,
+    target_date: date,
+    sender=send_ntfy_message,
+) -> bool:
+    """Push an ntfy notification when another user books the same date with higher priority."""
+    if not displaced_user.ntfy_topic:
+        return False
+
+    title = f"🧺 洗衣撞期：{_short_date_zh(target_date)}"
+    body = f"{new_winner_name} 都想呢日洗衫（較久未洗，暫時優先），你哋可以商量下點夾！"
+
+    ok, _, detail = sender(
+        topic=displaced_user.ntfy_topic,
+        title=title,
+        message=body,
+        tags="shirt,warning",
+    )
+
+    record = LaundryNotification(
+        target_date=target_date,
+        user_id=displaced_user.id,
+        lead_hours=0,
+        topic=displaced_user.ntfy_topic,
+        status="displaced_sent" if ok else "displaced_failed",
+        error_message=None if ok else detail,
+        sent_at=utc_now(),
+    )
+    db.add(record)
+    db.commit()
+
+    if ok:
+        logger.info(
+            "Sent priority displaced notice to %s for %s (new winner: %s)",
+            displaced_user.name,
+            target_date,
+            new_winner_name,
+        )
+    else:
+        logger.warning(
+            "Failed priority displaced notice to %s for %s: %s",
+            displaced_user.name,
+            target_date,
             detail,
         )
     return ok
@@ -220,19 +276,13 @@ def check_and_send_due_laundry_notifications(
                 days_before = abs(day_offset)
                 title = f"洗衫提醒：{day.target_date.isoformat()}"
                 day_zh = "明天" if days_before == 1 else f"{days_before} 天後"
-                body = f"Hi {winner_user.name}，提醒你{day_zh}（{day.target_date.isoformat()}）係你洗衫日！"
+                body = f"{day_zh}係你洗衫日！"
             elif is_followup:
-                title = f"再次提醒洗衫：{day.target_date.isoformat()}"
-                body = (
-                    f"Hi {winner_user.name}，再次提醒：今天（{day.target_date.isoformat()}）"
-                    "係你洗衫日，你尚未標記已洗完喔！"
-                )
+                title = "再次提醒：今日洗衫"
+                body = "如果洗完衫，記得標記已洗喔～"
             else:
                 title = f"今日洗衫：{day.target_date.isoformat()}"
-                body = (
-                    f"Hi {winner_user.name}，今天（{day.target_date.isoformat()}）"
-                    "係你洗衫日！洗完記得標記已洗。"
-                )
+                body = "記得洗衫，洗完標記已洗。"
 
             ok, _, detail = sender(
                 topic=winner_user.ntfy_topic,
