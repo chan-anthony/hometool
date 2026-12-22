@@ -44,8 +44,19 @@ class UserCreate(BaseModel):
     ntfy_topic: Optional[str] = Field(default=None, max_length=120)
     notify_lead_hours: int = Field(default=12, ge=0, le=336)
     notify_reminders: Optional[list[NotifyReminderSlot]] = Field(default=None)
+    booking_reminder_days: Optional[int] = Field(default=7, ge=0, le=30)
+    booking_reminder_repeat_days: Optional[int] = Field(default=None, ge=0, le=30)
+    booking_reminder_time: str = Field(default="00:00")
     in_lunch_rotation: bool = True
     in_dinner_rotation: bool = True
+
+    @field_validator("booking_reminder_time")
+    @classmethod
+    def validate_booking_time_create(cls, v: str) -> str:
+        clean = v.strip()
+        if not _TIME_RE.match(clean):
+            raise ValueError("booking_reminder_time must be in HH:MM 24-hour format")
+        return clean
 
     @field_validator("notify_reminders")
     @classmethod
@@ -63,8 +74,21 @@ class UserUpdate(BaseModel):
     ntfy_topic: Optional[str] = Field(default=None, max_length=120)
     notify_lead_hours: Optional[int] = Field(default=None, ge=0, le=336)
     notify_reminders: Optional[list[NotifyReminderSlot]] = Field(default=None)
+    booking_reminder_days: Optional[int] = Field(default=None, ge=0, le=30)
+    booking_reminder_repeat_days: Optional[int] = Field(default=None, ge=0, le=30)
+    booking_reminder_time: Optional[str] = Field(default=None)
     in_lunch_rotation: Optional[bool] = None
     in_dinner_rotation: Optional[bool] = None
+
+    @field_validator("booking_reminder_time")
+    @classmethod
+    def validate_booking_time_update(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        clean = v.strip()
+        if not _TIME_RE.match(clean):
+            raise ValueError("booking_reminder_time must be in HH:MM 24-hour format")
+        return clean
 
     @field_validator("notify_reminders")
     @classmethod
@@ -85,6 +109,9 @@ class UserOut(BaseModel):
     ntfy_topic: Optional[str]
     notify_lead_hours: int
     notify_reminders: list[NotifyReminderSlot] = Field(validation_alias="notify_reminders_values")
+    booking_reminder_days: Optional[int]
+    booking_reminder_repeat_days: Optional[int]
+    booking_reminder_time: str
     in_lunch_rotation: bool
     in_dinner_rotation: bool
     lunch_count_offset: int

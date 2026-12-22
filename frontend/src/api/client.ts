@@ -48,6 +48,9 @@ export const api = {
     ntfy_topic?: string | null;
     notify_lead_hours?: number;
     notify_reminders?: NotifyReminderSlot[];
+    booking_reminder_days?: number | null;
+    booking_reminder_repeat_days?: number | null;
+    booking_reminder_time?: string;
     in_lunch_rotation?: boolean;
     in_dinner_rotation?: boolean;
   }) =>
@@ -63,6 +66,9 @@ export const api = {
       ntfy_topic?: string | null;
       notify_lead_hours?: number;
       notify_reminders?: NotifyReminderSlot[];
+      booking_reminder_days?: number | null;
+      booking_reminder_repeat_days?: number | null;
+      booking_reminder_time?: string;
       in_lunch_rotation?: boolean;
       in_dinner_rotation?: boolean;
     }

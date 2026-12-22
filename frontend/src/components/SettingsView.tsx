@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   Bell,
+  CalendarClock,
   Check,
   ChevronDown,
   ChevronUp,
@@ -13,7 +14,9 @@ import {
   Send,
   Trash2,
   Upload,
+  User as UserIcon,
   Users,
+  Utensils,
   X,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -55,6 +58,8 @@ interface UserDraft {
   avatar_color: string;
   ntfy_topic: string;
   notify_reminders: NotifyReminderSlot[];
+  booking_reminder_days: number | null;
+  booking_reminder_repeat_days: number | null;
   in_lunch_rotation: boolean;
   in_dinner_rotation: boolean;
 }
@@ -98,6 +103,8 @@ function isDraftDirty(user: User, draft: UserDraft): boolean {
     draft.name !== user.name ||
     draft.avatar_color !== user.avatar_color ||
     draft.ntfy_topic.trim() !== (user.ntfy_topic ?? "").trim() ||
+    draft.booking_reminder_days !== (user.booking_reminder_days ?? null) ||
+    draft.booking_reminder_repeat_days !== (user.booking_reminder_repeat_days ?? null) ||
     draft.in_lunch_rotation !== user.in_lunch_rotation ||
     draft.in_dinner_rotation !== user.in_dinner_rotation ||
     draftKey !== origKey
@@ -132,8 +139,9 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
 
   // New user form (defaults to 07:00 on washing day)
   const [newName, setNewName] = useState("");
-  const [newTopic, setNewTopic] = useState("");
   const [newReminders, setNewReminders] = useState<NotifyReminderSlot[]>(DEFAULT_REMINDERS);
+  const [newBookingDays, setNewBookingDays] = useState<number | null>(7);
+  const [newBookingRepeatDays, setNewBookingRepeatDays] = useState<number | null>(null);
   const [newCustom, setNewCustom] = useState<CustomReminderInput>({
     day_offset: 0,
     time: "19:00",
@@ -165,6 +173,8 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         avatar_color: u.avatar_color,
         ntfy_topic: u.ntfy_topic ?? "",
         notify_reminders: sortReminders(list),
+        booking_reminder_days: u.booking_reminder_days ?? null,
+        booking_reminder_repeat_days: u.booking_reminder_repeat_days ?? null,
         in_lunch_rotation: u.in_lunch_rotation,
         in_dinner_rotation: u.in_dinner_rotation,
       };
@@ -190,6 +200,9 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         avatar_color: d.avatar_color,
         ntfy_topic: d.ntfy_topic.trim() || "",
         notify_reminders: d.notify_reminders,
+        booking_reminder_days: d.booking_reminder_days ?? 0,
+        booking_reminder_repeat_days: d.booking_reminder_repeat_days ?? 0,
+        booking_reminder_time: "00:00",
         in_lunch_rotation: d.in_lunch_rotation,
         in_dinner_rotation: d.in_dinner_rotation,
       });
@@ -253,14 +266,18 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     try {
       await api.createUser({
         name: newName.trim(),
-        ntfy_topic: newTopic.trim() || null,
+        ntfy_topic: null,
         notify_reminders: newReminders,
+        booking_reminder_days: newBookingDays ?? 0,
+        booking_reminder_repeat_days: newBookingRepeatDays ?? 0,
+        booking_reminder_time: "00:00",
         in_lunch_rotation: newLunch,
         in_dinner_rotation: newDinner,
       });
       setNewName("");
-      setNewTopic("");
       setNewReminders(DEFAULT_REMINDERS);
+      setNewBookingDays(7);
+      setNewBookingRepeatDays(null);
       setNewCustom({ day_offset: 0, time: "19:00" });
       setNewLunch(true);
       setNewDinner(true);
@@ -364,10 +381,13 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     const customSelected = selected.filter((r) => !presetKeys.has(reminderKey(r)));
 
     return (
-      <div className="space-y-2.5">
+      <div className="space-y-2.5 rounded-xl bg-blue-950/25 border border-blue-500/30 border-l-4 border-l-blue-400 p-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <label className="text-xs font-semibold text-slate-400">{t.laundryReminderHours}</label>
-          <span className="text-xs font-semibold text-blue-400">
+          <label className="text-xs font-bold text-blue-200 inline-flex items-center gap-1.5">
+            <Bell className="w-3.5 h-3.5 text-blue-400" />
+            {t.laundryReminderHours}
+          </label>
+          <span className="text-xs font-semibold text-blue-300">
             {t.reminderCountSummary(selected.length)}
           </span>
         </div>
@@ -455,6 +475,112 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     );
   }
 
+  function renderBookingReminderCard(
+    days: number | null,
+    repeatDays: number | null,
+    onChangeDays: (next: number | null) => void,
+    onChangeRepeat: (next: number | null) => void
+  ) {
+    const enabled = days !== null;
+    const repeatOptions: { value: number | null; label: string }[] = [
+      { value: null, label: t.bookingReminderRepeatNone },
+      { value: 1, label: t.bookingReminderRepeatDaily },
+      { value: 2, label: t.bookingReminderRepeatEveryN(2) },
+      { value: 3, label: t.bookingReminderRepeatEveryN(3) },
+    ];
+    return (
+      <div className="space-y-2.5 rounded-xl bg-amber-950/25 border border-amber-500/30 border-l-4 border-l-amber-400 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-bold text-amber-200 inline-flex items-center gap-1.5">
+            <CalendarClock className="w-3.5 h-3.5 text-amber-400" />
+            {t.bookingReminderTitle}
+          </p>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={enabled}
+            onClick={() => onChangeDays(enabled ? null : 7)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition ${
+              enabled
+                ? "bg-amber-400 border-amber-200"
+                : "bg-[#1a202c] border-[#2d3545]"
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 rounded-full shadow-sm transition-transform ${
+                enabled
+                  ? "translate-x-5 bg-slate-950"
+                  : "translate-x-1 bg-slate-400"
+              }`}
+            />
+          </button>
+        </div>
+        {enabled && (
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 flex-wrap text-xs font-semibold text-amber-100/90">
+              <span>{t.bookingReminderPrefix}</span>
+              <div className="inline-flex items-center rounded-xl border border-amber-500/40 bg-[#11141a] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => onChangeDays(Math.max(1, days - 1))}
+                  className="w-8 h-8 flex items-center justify-center text-amber-200 hover:bg-amber-950/60 active:bg-amber-900/60 font-bold text-base transition"
+                  aria-label="Decrease days"
+                >
+                  −
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={days}
+                  onChange={(e) => {
+                    const num = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(num)) {
+                      onChangeDays(Math.max(1, Math.min(30, num)));
+                    }
+                  }}
+                  className="w-11 h-8 bg-transparent text-sm font-extrabold text-center text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => onChangeDays(Math.min(30, days + 1))}
+                  className="w-8 h-8 flex items-center justify-center text-amber-200 hover:bg-amber-950/60 active:bg-amber-900/60 font-bold text-base transition"
+                  aria-label="Increase days"
+                >
+                  +
+                </button>
+              </div>
+              <span>{t.bookingReminderSuffix}</span>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs font-semibold text-amber-200/80">
+                {t.bookingReminderRepeatLabel}
+              </span>
+              {repeatOptions.map((opt) => {
+                const active = repeatDays === opt.value;
+                return (
+                  <button
+                    key={String(opt.value)}
+                    type="button"
+                    onClick={() => onChangeRepeat(opt.value)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition active:scale-95 ${
+                      active
+                        ? "bg-amber-400 text-slate-950 border-amber-200 font-bold"
+                        : "bg-[#181d27] text-slate-300 border-[#2d3545] hover:border-amber-500/40"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const languageOptions: { value: Language; label: string }[] = [
     { value: "zh-Hant", label: t.langZhHant },
     { value: "en", label: t.langEn },
@@ -513,35 +639,28 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                 <h3 className="text-sm font-bold text-slate-100">{t.addFamilyMemberTitle}</h3>
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
-                  {t.nameLabel}
-                </label>
-                <input
-                  type="text"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder={t.namePlaceholder}
-                  required
-                  className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
-                  {t.ntfyTopicLabel}
-                </label>
-                <input
-                  type="text"
-                  value={newTopic}
-                  onChange={(e) => setNewTopic(e.target.value)}
-                  placeholder={t.ntfyTopicPlaceholder}
-                  className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-400 mb-1">
+                {t.nameLabel}
+              </label>
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder={t.namePlaceholder}
+                required
+                className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
             </div>
 
             {renderReminderPicker(newReminders, setNewReminders, newCustom, setNewCustom)}
+
+            {renderBookingReminderCard(
+              newBookingDays,
+              newBookingRepeatDays,
+              setNewBookingDays,
+              setNewBookingRepeatDays
+            )}
 
             <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
               <div className="flex items-center gap-4 text-sm text-slate-200">
@@ -582,7 +701,6 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
           {users.map((u) => {
             const d = drafts[u.id];
             if (!d) return null;
-            const testRes = testResults[u.id];
             const customVal = customInputs[u.id] ?? { day_offset: 0, time: "19:00" };
             const isExpanded = expandedUserId === u.id;
             const dirty = isDraftDirty(u, d);
@@ -628,6 +746,14 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                       </div>
                       <div className="flex items-center gap-1.5 flex-wrap mt-1 text-[11px] text-slate-400">
                         <span>{t.reminderCountSummary(d.notify_reminders.length)}</span>
+                        {d.booking_reminder_days !== null && (
+                          <>
+                            <span className="text-slate-600">·</span>
+                            <span className="text-blue-300">
+                              {t.bookingReminderSummary(d.booking_reminder_days)}
+                            </span>
+                          </>
+                        )}
                         {(d.in_lunch_rotation || d.in_dinner_rotation) && (
                           <>
                             <span className="text-slate-600">·</span>
@@ -664,16 +790,27 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
 
                 {/* Expanded Member Editor */}
                 {isExpanded && (
-                  <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-2 border-t border-[#222834] space-y-4">
-                    {/* Avatar Color Picker Toggle */}
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
+                  <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-3 border-t border-[#222834] space-y-3">
+                    {/* 1. Profile: Name + Avatar Color */}
+                    <div className="rounded-xl bg-[#12161c] border border-[#252c38] border-l-4 border-l-slate-400 p-3 space-y-2.5">
+                      <p className="text-xs font-bold text-slate-200 inline-flex items-center gap-1.5">
+                        <UserIcon className="w-3.5 h-3.5 text-slate-400" />
+                        {t.memberProfileSection}
+                      </p>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <input
+                          type="text"
+                          value={d.name}
+                          onChange={(e) => updateDraft(u.id, { name: e.target.value })}
+                          aria-label={t.nameLabel}
+                          className="flex-1 min-w-[160px] rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2 text-sm font-semibold text-slate-100"
+                        />
                         <button
                           type="button"
                           onClick={() =>
                             setColorPickerUserId((prev) => (prev === u.id ? null : u.id))
                           }
-                          className="inline-flex items-center gap-2 rounded-xl border border-[#2d3545] bg-[#12161c] hover:bg-[#1b212c] px-3 py-1.5 text-xs font-semibold text-slate-200 transition"
+                          className="min-h-[38px] inline-flex items-center gap-2 rounded-xl border border-[#2d3545] bg-[#181d27] hover:bg-[#222938] px-3 py-1.5 text-xs font-semibold text-slate-200 transition shrink-0"
                         >
                           <span
                             className="w-3.5 h-3.5 rounded-full shrink-0"
@@ -685,7 +822,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                       </div>
 
                       {showColors && (
-                        <div className="flex items-center gap-2.5 flex-wrap rounded-xl bg-[#12161c] border border-[#252c38] p-3">
+                        <div className="flex items-center gap-2.5 flex-wrap rounded-xl bg-[#161a21] border border-[#252c38] p-2.5">
                           {COLOR_SWATCHES.map((c) => (
                             <button
                               key={c}
@@ -693,7 +830,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                               onClick={() => updateDraft(u.id, { avatar_color: c })}
                               className={`w-7 h-7 rounded-full transition ${
                                 d.avatar_color === c
-                                  ? "ring-2 ring-offset-2 ring-offset-[#12161c] ring-slate-200 scale-110"
+                                  ? "ring-2 ring-offset-2 ring-offset-[#161a21] ring-slate-200 scale-110"
                                   : "hover:scale-105"
                               }`}
                               style={{ backgroundColor: c }}
@@ -704,44 +841,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-400 mb-1">
-                          {t.nameLabel}
-                        </label>
-                        <input
-                          type="text"
-                          value={d.name}
-                          onChange={(e) => updateDraft(u.id, { name: e.target.value })}
-                          className="w-full rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-400 mb-1">
-                          {t.ntfyTopicShort}
-                        </label>
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={d.ntfy_topic}
-                            onChange={(e) => updateDraft(u.id, { ntfy_topic: e.target.value })}
-                            placeholder={t.ntfyTopicPlaceholder}
-                            className="flex-1 min-w-0 rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-600"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleTestNotification(u.id)}
-                            className="inline-flex items-center gap-1 rounded-xl border border-[#2d3545] bg-[#1b202a] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[#242b38] shrink-0 transition"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                            {t.test}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Before / On Washing Day Reminder Picker */}
+                    {/* 2. Before / On Washing Day Reminder Picker */}
                     {renderReminderPicker(
                       d.notify_reminders,
                       (next) => updateDraft(u.id, { notify_reminders: next }),
@@ -749,43 +849,51 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                       (val) => setCustomInputs((prev) => ({ ...prev, [u.id]: val }))
                     )}
 
-                    {/* Dish rotation toggles */}
-                    <div className="flex items-center gap-4 text-xs font-semibold text-slate-300">
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={d.in_lunch_rotation}
-                          onChange={(e) =>
-                            updateDraft(u.id, { in_lunch_rotation: e.target.checked })
-                          }
-                          className="w-4 h-4 rounded accent-blue-600"
-                        />
-                        <span>{t.lunchDishes}</span>
-                      </label>
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={d.in_dinner_rotation}
-                          onChange={(e) =>
-                            updateDraft(u.id, { in_dinner_rotation: e.target.checked })
-                          }
-                          className="w-4 h-4 rounded accent-blue-600"
-                        />
-                        <span>{t.dinnerDishes}</span>
-                      </label>
-                    </div>
-
-                    {testRes && (
-                      <div
-                        className={`rounded-xl px-3 py-2 text-xs ${
-                          testRes.ok
-                            ? "bg-emerald-950/60 text-emerald-300 border border-emerald-700/60"
-                            : "bg-red-950/60 text-red-300 border border-red-800/70"
-                        }`}
-                      >
-                        {testRes.text}
-                      </div>
+                    {/* 3. Idle Booking Reminder Picker */}
+                    {renderBookingReminderCard(
+                      d.booking_reminder_days,
+                      d.booking_reminder_repeat_days,
+                      (next) => updateDraft(u.id, { booking_reminder_days: next }),
+                      (next) => updateDraft(u.id, { booking_reminder_repeat_days: next })
                     )}
+
+                    {/* 4. Dishwashing Rotation */}
+                    <div className="space-y-2 rounded-xl bg-emerald-950/25 border border-emerald-500/30 border-l-4 border-l-emerald-400 p-3">
+                      <p className="text-xs font-bold text-emerald-200 inline-flex items-center gap-1.5">
+                        <Utensils className="w-3.5 h-3.5 text-emerald-400" />
+                        {t.memberDishSection}
+                      </p>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraft(u.id, { in_lunch_rotation: !d.in_lunch_rotation })
+                          }
+                          className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition active:scale-95 ${
+                            d.in_lunch_rotation
+                              ? "bg-emerald-600 border-emerald-400 text-white"
+                              : "bg-[#12161c] border-[#262d3a] text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          {d.in_lunch_rotation && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                          {t.lunchDishes}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraft(u.id, { in_dinner_rotation: !d.in_dinner_rotation })
+                          }
+                          className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition active:scale-95 ${
+                            d.in_dinner_rotation
+                              ? "bg-emerald-600 border-emerald-400 text-white"
+                              : "bg-[#12161c] border-[#262d3a] text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          {d.in_dinner_rotation && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                          {t.dinnerDishes}
+                        </button>
+                      </div>
+                    </div>
 
                     {/* Footer: Delete on left, Save on right */}
                     <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#222834]">
@@ -860,6 +968,85 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
           })}
         </div>
       </div>
+
+      {/* Member ntfy Topics (shown when global Debug Mode is enabled) */}
+      {debugMode && users.length > 0 && (
+        <div className="bg-[#161a21] rounded-2xl border border-amber-700/50 p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Bell className="w-4 h-4 text-amber-400" />
+            <h2 className="text-sm font-bold text-amber-300">{t.debugMemberNtfyTitle}</h2>
+          </div>
+          <div className="space-y-2.5">
+            {users.map((u) => {
+              const d = drafts[u.id];
+              if (!d) return null;
+              const testRes = testResults[u.id];
+              const topicDirty = d.ntfy_topic.trim() !== (u.ntfy_topic ?? "").trim();
+              return (
+                <div
+                  key={`ntfy-${u.id}`}
+                  className="rounded-xl bg-[#12161c] border border-[#252c38] p-3 space-y-2"
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className="w-3 h-3 rounded-full shrink-0"
+                      style={{ backgroundColor: d.avatar_color }}
+                    />
+                    <span className="text-xs font-bold text-slate-100 min-w-[70px]">
+                      {d.name}
+                    </span>
+                    <input
+                      type="text"
+                      value={d.ntfy_topic}
+                      onChange={(e) => updateDraft(u.id, { ntfy_topic: e.target.value })}
+                      placeholder={t.ntfyTopicPlaceholder}
+                      className="flex-1 min-w-[160px] rounded-xl border border-[#2d3545] bg-[#11141a] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleTestNotification(u.id)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#2d3545] bg-[#1b202a] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[#242b38] shrink-0 transition"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {t.test}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingId === u.id}
+                      onClick={() => handleSaveUser(u.id)}
+                      className={`inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-bold shrink-0 transition ${
+                        savedId === u.id
+                          ? "bg-emerald-600 text-white"
+                          : topicDirty
+                            ? "bg-blue-600 hover:bg-blue-500 text-white"
+                            : "bg-[#1d2330] hover:bg-[#252d3d] text-slate-300 border border-[#2d3545]"
+                      }`}
+                    >
+                      {savedId === u.id ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      {savedId === u.id ? t.saved : t.save}
+                    </button>
+                  </div>
+                  {testRes && (
+                    <div
+                      className={`rounded-lg px-2.5 py-1.5 text-xs ${
+                        testRes.ok
+                          ? "bg-emerald-950/60 text-emerald-300 border border-emerald-700/60"
+                          : "bg-red-950/60 text-red-300 border border-red-800/70"
+                      }`}
+                    >
+                      {testRes.text}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* System / ntfy Info Banner (at bottom, shown when global Debug Mode is enabled) */}
       {debugMode && (

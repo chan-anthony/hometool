@@ -500,3 +500,114 @@ def test_multiple_users_displaced_from_same_day_preserve_priority_order(client, 
 
     assert client.get("/api/laundry/day/2026-12-22").json()["winner"]["user"]["name"] == "Charlie"
     assert client.get("/api/laundry/day/2026-12-24").json()["winner"]["user"]["name"] == "Bob"
+
+
+def test_booking_reminder_after_n_days_without_upcoming_booking(client, db_session):
+    # Default booking_reminder_days is 7 at 00:00
+    resp = client.post(
+        "/api/users",
+        json={
+            "name": "Alice",
+            "ntfy_topic": "family-alice",
+        },
+    )
+    assert resp.status_code == 201
+    alice = resp.json()
+    assert alice["booking_reminder_days"] == 7
+    assert alice["booking_reminder_time"] == "00:00"
+
+    # Alice last washed Dec 15
+    client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-15"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+
+    # Day 6 (Dec 21 00:00) -> too early (< 7 days)
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 21, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+    # Day 7 at 00:00 (Dec 22 00:00) -> fires once with earliest open date
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 22, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[0][0] == "family-alice"
+    assert "差唔多可以約洗衫啦" in sent_messages[0][1]
+    assert "7 天" in sent_messages[0][2]
+    assert "12/22" in sent_messages[0][2]
+
+    # Running again next day (Dec 23 00:00) -> deduplicated for same wash cycle
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 23, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+    # If user already has an upcoming booking, must NOT fire on next wash cycle
+    client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-23"})
+    client.post("/api/laundry/requests", json={"user_id": alice["id"], "target_date": "2027-01-05"})
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 30, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+
+def test_booking_reminder_repeat_interval(client, db_session):
+    resp = client.post(
+        "/api/users",
+        json={
+            "name": "Bob",
+            "ntfy_topic": "family-bob",
+            "booking_reminder_days": 5,
+            "booking_reminder_repeat_days": 2,
+        },
+    )
+    assert resp.status_code == 201
+    bob = resp.json()
+    assert bob["booking_reminder_repeat_days"] == 2
+
+    client.post("/api/laundry/mark-washed", json={"user_id": bob["id"], "target_date": "2026-12-10"})
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+
+    # Day 5 (Dec 15) -> 1st reminder
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 15, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    # Day 6 (Dec 16) -> skipped (< 2 days since Dec 15)
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 16, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+    # Day 7 (Dec 17) -> repeats (2 days since Dec 15)
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 17, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert "7 天" in sent_messages[-1][2]

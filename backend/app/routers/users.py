@@ -55,12 +55,27 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
     else:
         reminders_json = json.dumps([{"day_offset": 0, "time": "07:00"}])
 
+    booking_days = (
+        payload.booking_reminder_days
+        if payload.booking_reminder_days is not None and payload.booking_reminder_days > 0
+        else None
+    )
+    booking_repeat_days = (
+        payload.booking_reminder_repeat_days
+        if payload.booking_reminder_repeat_days is not None
+        and payload.booking_reminder_repeat_days > 0
+        else None
+    )
+
     user = User(
         name=clean_name,
         avatar_color=color,
         ntfy_topic=topic,
         notify_lead_hours=payload.notify_lead_hours,
         notify_reminders=reminders_json,
+        booking_reminder_days=booking_days,
+        booking_reminder_repeat_days=booking_repeat_days,
+        booking_reminder_time=payload.booking_reminder_time,
         in_lunch_rotation=payload.in_lunch_rotation,
         in_dinner_rotation=payload.in_dinner_rotation,
         lunch_count_offset=lunch_offset,
@@ -100,6 +115,14 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
         user.notify_reminders = json.dumps([r.model_dump() for r in payload.notify_reminders])
     if payload.notify_lead_hours is not None:
         user.notify_lead_hours = payload.notify_lead_hours
+    if "booking_reminder_days" in payload.model_fields_set:
+        days = payload.booking_reminder_days
+        user.booking_reminder_days = days if days is not None and days > 0 else None
+    if "booking_reminder_repeat_days" in payload.model_fields_set:
+        rdays = payload.booking_reminder_repeat_days
+        user.booking_reminder_repeat_days = rdays if rdays is not None and rdays > 0 else None
+    if payload.booking_reminder_time is not None:
+        user.booking_reminder_time = payload.booking_reminder_time
 
     now = utc_now()
     if payload.in_lunch_rotation is not None and payload.in_lunch_rotation != user.in_lunch_rotation:

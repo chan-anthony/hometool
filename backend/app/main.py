@@ -49,6 +49,20 @@ def _ensure_schema_columns() -> None:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN notify_reminders TEXT"))
             logger.info("Added missing column users.notify_reminders")
+        if "booking_reminder_days" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN booking_reminder_days INTEGER DEFAULT 7"))
+            logger.info("Added missing column users.booking_reminder_days")
+        if "booking_reminder_repeat_days" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN booking_reminder_repeat_days INTEGER"))
+            logger.info("Added missing column users.booking_reminder_repeat_days")
+        if "booking_reminder_time" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN booking_reminder_time VARCHAR(5) NOT NULL DEFAULT '00:00'")
+                )
+            logger.info("Added missing column users.booking_reminder_time")
 
 
 def _init_db_with_retry(max_attempts: int = 10, delay_seconds: float = 1.5) -> None:
