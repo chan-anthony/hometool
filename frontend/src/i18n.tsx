@@ -70,6 +70,10 @@ const translations = {
     restDayWarningConfirm: (date: string, adjacentDates: string) =>
       `相鄰日期（${adjacentDates}）已有洗衣紀錄或預約，確定仍要預約 ${date} 嗎？`,
     confirmBookAnywayBtn: '仍要預約',
+    priorityTakeoverTitle: '撞期提醒',
+    priorityTakeoverConfirm: (date: string, prevWinner: string) =>
+      `${date} 原本由 ${prevWinner} 預約，你較久未洗會排在前面，記得同 ${prevWinner} 講聲～`,
+    confirmTakeoverBtn: '確認預約',
     recentLaundryHistory: '最近洗衣紀錄',
     noCompletedWashes: '尚未有已完成的洗衣紀錄。',
     loadingHistory: '載入紀錄中...',
@@ -304,6 +308,10 @@ const translations = {
     restDayWarningConfirm: (date: string, adjacentDates: string) =>
       `Adjacent date (${adjacentDates}) already has a wash or booking. Still book ${date}?`,
     confirmBookAnywayBtn: 'Book Anyway',
+    priorityTakeoverTitle: 'Booking Conflict',
+    priorityTakeoverConfirm: (date: string, prevWinner: string) =>
+      `${prevWinner} already booked ${date}. Since you waited longer, you'll be #1—remember to let ${prevWinner} know!`,
+    confirmTakeoverBtn: 'Confirm Booking',
     recentLaundryHistory: 'Recent Laundry History',
     noCompletedWashes: 'No completed washes logged yet.',
     loadingHistory: 'Loading history...',

@@ -86,6 +86,11 @@ export function LaundryView({
     user: User;
     adjacentDates: string[];
   } | null>(null);
+  const [pendingPriorityWarning, setPendingPriorityWarning] = useState<{
+    user: User;
+    prevWinnerName: string;
+    adjacentDates: string[];
+  } | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -110,6 +115,7 @@ export function LaundryView({
 
   useEffect(() => {
     setPendingRestWarning(null);
+    setPendingPriorityWarning(null);
   }, [selectedDate]);
 
   const loadMonthData = useCallback(async () => {
@@ -256,6 +262,31 @@ export function LaundryView({
         );
       }
     );
+
+    if (
+      selectedDate >= todayStr &&
+      selectedDay?.state === "scheduled" &&
+      selectedDay.winner &&
+      selectedDay.winner.user.id !== u.id
+    ) {
+      const winnerPrev = selectedDay.winner.prev_washed_date;
+      const userLast = calendar?.user_last_washed[String(u.id)] ?? null;
+      const beatsWinner =
+        (userLast === null && winnerPrev !== null) ||
+        (userLast !== null &&
+          winnerPrev !== null &&
+          userLast < selectedDate &&
+          userLast < winnerPrev);
+      if (beatsWinner) {
+        setPendingPriorityWarning({
+          user: u,
+          prevWinnerName: selectedDay.winner.user.name,
+          adjacentDates,
+        });
+        return;
+      }
+    }
+
     if (adjacentDates.length > 0) {
       setPendingRestWarning({ user: u, adjacentDates });
       return;
@@ -772,6 +803,29 @@ export function LaundryView({
             </div>
           </div>
         </div>
+      )}
+      {pendingPriorityWarning && (
+        <ConfirmModal
+          title={t.priorityTakeoverTitle}
+          message={t.priorityTakeoverConfirm(
+            selectedDate,
+            pendingPriorityWarning.prevWinnerName
+          )}
+          cancelLabel={t.cancelBtn}
+          confirmLabel={t.confirmTakeoverBtn}
+          tone="warning"
+          busy={busy}
+          onCancel={() => setPendingPriorityWarning(null)}
+          onConfirm={() => {
+            const { user: targetUser, adjacentDates } = pendingPriorityWarning;
+            setPendingPriorityWarning(null);
+            if (adjacentDates.length > 0) {
+              setPendingRestWarning({ user: targetUser, adjacentDates });
+              return;
+            }
+            void submitLaundryRequest(targetUser);
+          }}
+        />
       )}
       {pendingRestWarning && (
         <ConfirmModal

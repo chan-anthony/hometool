@@ -125,56 +125,6 @@ def send_laundry_rescheduled_notification(
     return ok
 
 
-def send_laundry_displaced_notification(
-    db: Session,
-    displaced_user: User,
-    new_winner_name: str,
-    target_date: date,
-    sender=send_ntfy_message,
-) -> bool:
-    """Push an ntfy notification when another user books the same date with higher priority."""
-    if not displaced_user.ntfy_topic:
-        return False
-
-    title = f"🧺 洗衣撞期：{_short_date_zh(target_date)}"
-    body = f"{new_winner_name} 都想呢日洗衫（較久未洗，暫時優先），你哋可以商量下點夾！"
-
-    ok, _, detail = sender(
-        topic=displaced_user.ntfy_topic,
-        title=title,
-        message=body,
-        tags="shirt,warning",
-    )
-
-    record = LaundryNotification(
-        target_date=target_date,
-        user_id=displaced_user.id,
-        lead_hours=0,
-        topic=displaced_user.ntfy_topic,
-        status="displaced_sent" if ok else "displaced_failed",
-        error_message=None if ok else detail,
-        sent_at=utc_now(),
-    )
-    db.add(record)
-    db.commit()
-
-    if ok:
-        logger.info(
-            "Sent priority displaced notice to %s for %s (new winner: %s)",
-            displaced_user.name,
-            target_date,
-            new_winner_name,
-        )
-    else:
-        logger.warning(
-            "Failed priority displaced notice to %s for %s: %s",
-            displaced_user.name,
-            target_date,
-            detail,
-        )
-    return ok
-
-
 def check_and_send_due_laundry_notifications(
     db: Session,
     now_local: Optional[datetime] = None,
