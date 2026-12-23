@@ -380,13 +380,13 @@ def check_and_send_collect_clothes_reminders(
             if notif_key in sent_keys:
                 continue
 
-            title = "👕 記得收衫啦～"
+            title = "👕 啲衫差唔多乾啦～"
             if day_offset == 0:
-                body = f"今日（{_short_date_zh(wash_date)}）洗咗衫，乾咗記得收返啲衫落嚟！"
+                body = "今日洗咗衫，得閒可以收返啲衫喔～"
             elif day_offset == 1:
-                body = f"尋日（{_short_date_zh(wash_date)}）洗咗衫，記得收返啲衫落嚟！"
+                body = "尋日洗咗衫，得閒可以收返啲衫喔～"
             else:
-                body = f"{day_offset} 日前（{_short_date_zh(wash_date)}）洗咗衫，記得收返啲衫落嚟！"
+                body = f"{day_offset} 日前洗咗衫，得閒可以收返啲衫喔～"
 
             ok, _, detail = sender(
                 topic=user.ntfy_topic,

@@ -733,8 +733,9 @@ def test_collect_clothes_reminders_multiple_slots_dedup_and_unwash(client, db_se
         == 1
     )
     assert sent_messages[-1][0] == "family-alice"
-    assert "記得收衫啦" in sent_messages[-1][1]
+    assert "啲衫差唔多乾啦" in sent_messages[-1][1]
     assert "今日" in sent_messages[-1][2]
+    assert "得閒可以收返啲衫喔～" in sent_messages[-1][2]
 
     # Dec 20 21:05 -> deduplicated
     assert (
