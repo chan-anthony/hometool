@@ -42,31 +42,33 @@
 
 | Feature | What It Does |
 | :--- | :--- |
-| 👕 **Laundry** | Tap to book or mark washed, fair conflict rules, auto-delay for later days, and push reminders |
+| 👕 **Laundry** | 1-tap booking &amp; mark-washed calendar, fair priority rules, and automatic +1 rest-day rescheduling |
 | 🍽️ **Dishes** | Counts Lunch and Dinner separately, shows who washes today, and includes a monthly calendar |
-| 🔔 **Push Alerts** | Sends Traditional Chinese `ntfy` reminders (default `07:00` on wash day, plus extra reminders) |
-| 📱 **Made for Phones** | Dark theme, big tap buttons, Traditional Chinese (default) or English, and installable as a phone app |
-| 🛠️ **Debug &amp; Backup** | Optional Debug Mode at the bottom to see how turns are picked and to download/restore JSON backups |
+| 🔔 **Push Alerts** | Traditional Chinese `ntfy` alerts for wash-day reminders, reschedules, and opt-in booking nudges |
+| 📱 **Made for Phones** | Dark theme, big 1-tap buttons, Traditional Chinese (default) or English, and PWA phone app support |
+| 🛠️ **Debug &amp; Backup** | Optional Debug Mode for priority explanations, member `ntfy` setup/testing, and JSON backup/restore |
 
 ---
 
 ### 👕 Laundry（洗衣）
-- **Fair Turn Rule**: If more than one person wants the same day, whoever waited the longest since their last wash goes first.
-- **Auto Delay With 1 Rest Day**: When someone marks a day as washed, upcoming washes stay at least 1 rest day apart (`+2 days`). Later bookings shift forward automatically, and those people get an `ntfy` alert with their new date. Old dates before today are never changed.
-- **Earliest Open Day**: Opens straight to the earliest free day you can book, with quick **`最快可預約 (N天後)`** and **`今天`** buttons.
-- **Easy Push Reminders**: By default, sends an alert at **`07:00` on your wash day**. You can also add day-before alerts or follow-up reminders if you haven't marked washed yet.
+- **1-Tap Booking &amp; Mark Washed**: Pick any date on the calendar and tap a member to book/cancel or mark/undo washed.
+- **Fair Turn Rule**: If more than one person wants the same day, whoever waited the longest since their last wash goes first, with a confirmation popup when taking top priority.
+- **Auto Delay With 1 Rest Day**: Keeps at least 1 rest day (`+2 days`) between upcoming washes—later bookings shift forward automatically and send an `ntfy` notice with the new date.
+- **Smart Push Reminders (`ntfy`)**:
+  - **Wash-day reminders**: Defaults to **`07:00`** on wash day, plus optional day-before alerts and same-day follow-ups until marked washed.
+  - **Booking reminders** *(opt-in per member, off by default)*: Notify at `00:00` after **N idle days** without a wash/booking (with optional repeat), or when the schedule is open and you have **top wash priority**.
 
 ### 🍽️ Dishes（洗碗）
 - **Lunch &amp; Dinner Counted Separately**: Each person can join or pause Lunch and Dinner on their own in Settings.
-- **Fair Rotation**: Whoever washed the fewest times goes first. If tied, whoever waited the longest since last washing that meal goes first. New members start at the group's lowest count so it stays fair.
+- **Fair Rotation**: Whoever washed the fewest times goes first (ties broken by longest wait). New members start at the group's lowest count so it stays fair.
 - **One Person per Meal**: Tap **`[Name] 洗完了`** to mark today, tap again to undo, or open **`其他人洗了？`** to pick someone else.
-- **Monthly Calendar**: View and edit any day's Lunch or Dinner wash right under the calendar. Deleting a past day pops up a warning first.
+- **Monthly Calendar**: View and edit any day's Lunch or Dinner wash right under the calendar, with a warning before deleting past records.
 
 ### 📱 Easy for Everyone at Home
 - **No Login Needed**: Open the page and tap right away. Clean 3-tab layout (**洗衣**, **洗碗**, **設定**) with 10 user colors.
 - **Install on Your Phone (PWA)**: Add to your phone home screen on Android Chrome or iOS Safari to open full-screen with no URL bar.
 - **Server Timezone**: Always uses the server's timezone (`TZ`), even when someone is traveling.
-- **Debug &amp; Backup**: Turn on **Debug 模式** at the bottom to see why someone was picked, check `ntfy` info, or **download / restore** a full JSON backup.
+- **Debug &amp; Backup**: Turn on **Debug 模式** at the bottom to inspect priority calculations, configure/test member `ntfy` topics, or **download / restore** a full JSON backup.
 
 ---
 
@@ -130,7 +132,7 @@ API docs are at **`http://<your-server-ip>:8085/docs`**.
 
 ```text
 home-tools/
-├── backend/                  # Python FastAPI server + tests (24 tests)
+├── backend/                  # Python FastAPI server + automated tests
 │   ├── app/
 │   │   ├── routers/          # API routes (users, laundry, dishes, backup)
 │   │   ├── services/         # Rules for laundry, dishes, and ntfy alerts

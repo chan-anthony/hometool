@@ -14,7 +14,7 @@ import {
 import { api } from "../api/client";
 import { useI18n } from "../i18n";
 import type { LaundryCalendarResponse, LaundryDay, User } from "../types";
-import { addDaysYMD, formatYMD, getMonthBounds, parseYMD } from "../utils/date";
+import { addDaysYMD, parseYMD } from "../utils/date";
 import { ConfirmModal } from "./ConfirmModal";
 
 interface LaundryViewProps {
@@ -70,10 +70,8 @@ export function LaundryView({
 }: LaundryViewProps) {
   const { lang, t, weekdays, locale } = useI18n();
   const todayStr = serverToday;
-  const initialToday = parseYMD(todayStr);
 
-  const [viewYear, setViewYear] = useState(initialToday.getFullYear());
-  const [viewMonth, setViewMonth] = useState(initialToday.getMonth());
+  const [windowAnchorDate, setWindowAnchorDate] = useState(todayStr);
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [earliestDate, setEarliestDate] = useState<string>(todayStr);
 
@@ -118,20 +116,46 @@ export function LaundryView({
     setPendingPriorityWarning(null);
   }, [selectedDate]);
 
+  const { windowStart, windowEnd, windowDates, rangeLabel } = useMemo(() => {
+    const anchor = parseYMD(windowAnchorDate);
+    const mondayOffset = (anchor.getDay() + 6) % 7;
+    const anchorMonday = addDaysYMD(windowAnchorDate, -mondayOffset);
+    const start = addDaysYMD(anchorMonday, -14); // 2 weeks before anchor's week
+    const dates: string[] = [];
+    for (let i = 0; i < 35; i++) {
+      dates.push(addDaysYMD(start, i));
+    }
+    const end = dates[dates.length - 1];
+    const startDate = parseYMD(start);
+    const endDate = parseYMD(end);
+    const sameMonth =
+      startDate.getFullYear() === endDate.getFullYear() &&
+      startDate.getMonth() === endDate.getMonth();
+    const sameYear = startDate.getFullYear() === endDate.getFullYear();
+    const label = sameMonth
+      ? startDate.toLocaleString(locale, { month: "long", year: "numeric" })
+      : sameYear
+        ? `${startDate.toLocaleString(locale, { month: "short", year: "numeric" })} – ${endDate.toLocaleString(locale, { month: "short" })}`
+        : `${startDate.toLocaleString(locale, { month: "short", year: "numeric" })} – ${endDate.toLocaleString(locale, { month: "short", year: "numeric" })}`;
+    return { windowStart: start, windowEnd: end, windowDates: dates, rangeLabel: label };
+  }, [windowAnchorDate, locale]);
+
   const loadMonthData = useCallback(async () => {
-    const { start, end } = getMonthBounds(viewYear, viewMonth);
     setLoading(true);
     setError(null);
     try {
-      // Include 1 extra day on each side so adjacent-day rest checks work on the 1st and last day of the month
-      const calRes = await api.getLaundryCalendar(addDaysYMD(start, -1), addDaysYMD(end, 1));
+      // Include 1 extra day on each side so adjacent-day rest checks work on the first and last day of the window
+      const calRes = await api.getLaundryCalendar(
+        addDaysYMD(windowStart, -1),
+        addDaysYMD(windowEnd, 1)
+      );
       setCalendar(calRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.loadLaundryError);
     } finally {
       setLoading(false);
     }
-  }, [viewYear, viewMonth, t.loadLaundryError]);
+  }, [windowStart, windowEnd, t.loadLaundryError]);
 
   const refreshEarliestDate = useCallback(async () => {
     try {
@@ -182,44 +206,29 @@ export function LaundryView({
     return map;
   }, [selectedDay]);
 
-  const { firstWeekday, daysInMonth, monthLabel } = useMemo(() => {
-    const first = new Date(viewYear, viewMonth, 1);
-    return {
-      firstWeekday: (first.getDay() + 6) % 7,
-      daysInMonth: new Date(viewYear, viewMonth + 1, 0).getDate(),
-      monthLabel: first.toLocaleString(locale, { month: "long", year: "numeric" }),
-    };
-  }, [viewYear, viewMonth, locale]);
   const calendarWeekdays = useMemo(
     () => [...weekdays.slice(1), weekdays[0]],
     [weekdays]
   );
 
   function selectDateAndSyncMonth(ymd: string) {
-    const parsed = parseYMD(ymd);
     setSelectedDate(ymd);
-    setViewYear(parsed.getFullYear());
-    setViewMonth(parsed.getMonth());
+    if (ymd < windowStart || ymd > windowEnd) {
+      setWindowAnchorDate(ymd);
+    }
   }
 
   function prevMonth() {
-    const nextY = viewMonth === 0 ? viewYear - 1 : viewYear;
-    const nextM = viewMonth === 0 ? 11 : viewMonth - 1;
-    setViewYear(nextY);
-    setViewMonth(nextM);
-    setSelectedDate(formatYMD(new Date(nextY, nextM, 1)));
+    setWindowAnchorDate((prev) => addDaysYMD(prev, -14));
   }
 
   function nextMonth() {
-    const nextY = viewMonth === 11 ? viewYear + 1 : viewYear;
-    const nextM = viewMonth === 11 ? 0 : viewMonth + 1;
-    setViewYear(nextY);
-    setViewMonth(nextM);
-    setSelectedDate(formatYMD(new Date(nextY, nextM, 1)));
+    setWindowAnchorDate((prev) => addDaysYMD(prev, 14));
   }
 
   function goToday() {
-    selectDateAndSyncMonth(todayStr);
+    setWindowAnchorDate(todayStr);
+    setSelectedDate(todayStr);
   }
 
   async function submitLaundryRequest(u: User) {
@@ -511,12 +520,12 @@ export function LaundryView({
           </div>
         </div>
 
-        {/* Monthly Calendar (Top on mobile, Left 2 columns on desktop) */}
+        {/* Rolling 5-Week Calendar Centered on Today (Top on mobile, Left 2 columns on desktop) */}
         <div className="order-1 lg:order-1 lg:col-span-2 bg-[#161a21] rounded-2xl border border-[#262d3a] px-2 py-2.5 sm:p-4">
           <div className="flex items-center justify-between gap-2 mb-1.5 px-0.5 sm:px-0">
             <div className="flex items-center gap-2 min-w-0">
               <CalendarIcon className="w-4 h-4 sm:w-5 sm:h-5 text-blue-400 shrink-0" />
-              <h2 className="text-sm sm:text-base font-bold text-slate-100 truncate">{monthLabel}</h2>
+              <h2 className="text-sm sm:text-base font-bold text-slate-100 truncate">{rangeLabel}</h2>
               <div className="hidden sm:flex items-center gap-3 text-[11px] text-slate-400 ml-2">
                 <span className="inline-flex items-center gap-1">
                   <span className="w-3 h-2 rounded-sm bg-blue-950/70 border border-dashed border-blue-400/80 inline-block" />
@@ -581,14 +590,11 @@ export function LaundryView({
           </div>
 
           <div className="grid grid-cols-7 gap-0.5 sm:gap-1">
-            {Array.from({ length: firstWeekday }).map((_, i) => (
-              <div key={`empty-${i}`} className="min-h-[42px] sm:min-h-[64px] rounded-md sm:rounded-lg bg-[#12151b]/60" />
-            ))}
-            {Array.from({ length: daysInMonth }).map((_, idx) => {
-              const dayNum = idx + 1;
-              const dateStr = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(
-                dayNum
-              ).padStart(2, "0")}`;
+            {windowDates.map((dateStr, idx) => {
+              const parsed = parseYMD(dateStr);
+              const dayNum = parsed.getDate();
+              const showMonthPrefix = dayNum === 1 || idx === 0;
+              const dayLabel = showMonthPrefix ? `${parsed.getMonth() + 1}/${dayNum}` : String(dayNum);
               const info = dayMap.get(dateStr);
               const isSelected = dateStr === selectedDate;
               const isToday = dateStr === todayStr;
@@ -618,15 +624,19 @@ export function LaundryView({
                 >
                   <div className="flex items-center justify-between w-full">
                     <span
-                      className={`text-[10px] sm:text-xs font-bold w-4 h-4 sm:w-5 sm:h-5 rounded-full flex items-center justify-center leading-none ${
+                      className={`text-[10px] sm:text-xs font-bold h-4 sm:h-5 rounded-full flex items-center justify-center leading-none ${
+                        showMonthPrefix ? "px-1" : "w-4 sm:w-5"
+                      } ${
                         isToday
                           ? "bg-amber-400 text-slate-950 font-extrabold shadow-sm shadow-amber-500/40"
                           : isPast
                             ? "text-slate-500"
-                            : "text-slate-200"
+                            : showMonthPrefix
+                              ? "text-blue-300"
+                              : "text-slate-200"
                       }`}
                     >
-                      {dayNum}
+                      {dayLabel}
                     </span>
                     {info?.state === "washed" && (
                       <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400 shrink-0" />
