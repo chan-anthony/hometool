@@ -673,3 +673,111 @@ def test_next_best_candidate_booking_notification(client, db_session):
         )
         == 0
     )
+
+
+def test_collect_clothes_reminders_multiple_slots_dedup_and_unwash(client, db_session):
+    # Disabled by default for new users
+    default_user = _create_user(client, "DefaultOff", ntfy_topic="family-off")
+    assert default_user["collect_reminders"] == []
+
+    # User with multiple post-wash collect reminder slots
+    resp = client.post(
+        "/api/users",
+        json={
+            "name": "Alice",
+            "ntfy_topic": "family-alice",
+            "notify_reminders": [],
+            "collect_reminders": [
+                {"day_offset": 0, "time": "21:00"},
+                {"day_offset": 1, "time": "18:00"},
+                {"day_offset": 1, "time": "21:00"},
+            ],
+        },
+    )
+    assert resp.status_code == 201
+    alice = resp.json()
+    assert alice["collect_reminders"] == [
+        {"day_offset": 0, "time": "21:00"},
+        {"day_offset": 1, "time": "18:00"},
+        {"day_offset": 1, "time": "21:00"},
+    ]
+
+    # Alice marks Dec 20 as washed
+    wash_res = client.post(
+        "/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-20"}
+    )
+    assert wash_res.status_code == 200
+    wash_req_id = wash_res.json()["winner"]["request_id"]
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+
+    # Dec 20 20:59 -> too early for same-day 21:00 slot
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 20, 20, 59, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+    # Dec 20 21:00 -> 1st slot fires (same day)
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 20, 21, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[-1][0] == "family-alice"
+    assert "記得收衫啦" in sent_messages[-1][1]
+    assert "今日" in sent_messages[-1][2]
+
+    # Dec 20 21:05 -> deduplicated
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 20, 21, 5, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+    # Dec 21 17:59 -> too early for next-day 18:00 slot
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 21, 17, 59, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+    # Dec 21 18:00 -> 2nd slot fires (next day)
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 21, 18, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert "尋日" in sent_messages[-1][2]
+
+    # Unwash Dec 20 before 21:00 -> 3rd slot at Dec 21 21:00 must NOT fire
+    assert client.post(f"/api/laundry/requests/{wash_req_id}/unwash").status_code == 200
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 21, 21, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+    assert len(sent_messages) == 2
+
+    # Slot window does not leak to later days: wash Dec 10 should NOT fire on Dec 12 for +1 day slot
+    client.post(
+        "/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-10"}
+    )
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 12, 19, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )

@@ -274,10 +274,163 @@ def check_and_send_due_laundry_notifications(
             db.add_all(pending_records)
             db.commit()
 
+    sent_count += check_and_send_collect_clothes_reminders(
+        db, now_local=now_local, sender=sender
+    )
     sent_count += check_and_send_booking_reminders(db, now_local=now_local, sender=sender)
     sent_count += check_and_send_next_candidate_booking_notifications(
         db, now_local=now_local, sender=sender
     )
+    return sent_count
+
+
+def check_and_send_collect_clothes_reminders(
+    db: Session,
+    now_local: Optional[datetime] = None,
+    sender=send_ntfy_message,
+) -> int:
+    """Remind users to take their clothes down at configured day_offset + time slots after a wash."""
+    settings = get_settings()
+    tz = settings.zoneinfo
+    if now_local is None:
+        now_local = datetime.now(tz)
+    elif now_local.tzinfo is None:
+        now_local = now_local.replace(tzinfo=tz)
+    else:
+        now_local = now_local.astimezone(tz)
+
+    today = now_local.date()
+    window_start = today - timedelta(days=7)
+
+    washed_reqs = list(
+        db.scalars(
+            select(LaundryRequest).where(
+                LaundryRequest.status == "washed",
+                LaundryRequest.target_date >= window_start,
+                LaundryRequest.target_date <= today,
+            )
+        ).all()
+    )
+    if not washed_reqs:
+        return 0
+
+    user_ids = {r.user_id for r in washed_reqs}
+    users_by_id = {
+        u.id: u
+        for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()
+    }
+    sent_keys = set(
+        db.execute(
+            select(
+                LaundryNotification.target_date,
+                LaundryNotification.user_id,
+                LaundryNotification.lead_hours,
+            ).where(
+                LaundryNotification.target_date >= window_start,
+                LaundryNotification.target_date <= today,
+                LaundryNotification.user_id.in_(user_ids),
+                LaundryNotification.status == "collect_sent",
+            )
+        ).all()
+    )
+
+    sent_count = 0
+    pending_records: list[LaundryNotification] = []
+
+    for req in washed_reqs:
+        user = users_by_id.get(req.user_id)
+        if user is None or not user.ntfy_topic:
+            continue
+
+        reminders = user.collect_reminders_values
+        if not reminders:
+            continue
+
+        wash_date = req.target_date
+        for rem in reminders:
+            day_offset = int(rem["day_offset"])
+            hh_str, mm_str = rem["time"].split(":")
+            hour, minute = int(hh_str), int(mm_str)
+            slot_key = day_offset * 1440 + hour * 60 + minute
+
+            trigger_date = wash_date + timedelta(days=day_offset)
+            trigger_dt = datetime(
+                trigger_date.year,
+                trigger_date.month,
+                trigger_date.day,
+                hour,
+                minute,
+                0,
+                tzinfo=tz,
+            )
+            slot_window_end = datetime(
+                trigger_date.year,
+                trigger_date.month,
+                trigger_date.day,
+                0,
+                0,
+                0,
+                tzinfo=tz,
+            ) + timedelta(days=1)
+
+            if not (trigger_dt <= now_local < slot_window_end):
+                continue
+
+            notif_key = (wash_date, user.id, slot_key)
+            if notif_key in sent_keys:
+                continue
+
+            title = "👕 記得收衫啦～"
+            if day_offset == 0:
+                body = f"今日（{_short_date_zh(wash_date)}）洗咗衫，乾咗記得收返啲衫落嚟！"
+            elif day_offset == 1:
+                body = f"尋日（{_short_date_zh(wash_date)}）洗咗衫，記得收返啲衫落嚟！"
+            else:
+                body = f"{day_offset} 日前（{_short_date_zh(wash_date)}）洗咗衫，記得收返啲衫落嚟！"
+
+            ok, _, detail = sender(
+                topic=user.ntfy_topic,
+                title=title,
+                message=body,
+                tags="shirt,bell",
+            )
+
+            pending_records.append(
+                LaundryNotification(
+                    target_date=wash_date,
+                    user_id=user.id,
+                    lead_hours=slot_key,
+                    topic=user.ntfy_topic,
+                    status="collect_sent" if ok else "collect_failed",
+                    error_message=None if ok else detail,
+                    sent_at=utc_now(),
+                )
+            )
+
+            if ok:
+                sent_keys.add(notif_key)
+                sent_count += 1
+                logger.info(
+                    "Sent collect-clothes reminder (offset=+%sd %s) to %s for wash %s",
+                    day_offset,
+                    rem["time"],
+                    user.name,
+                    wash_date,
+                )
+            else:
+                logger.warning(
+                    "Failed collect-clothes reminder (offset=+%sd %s) to %s for wash %s: %s",
+                    day_offset,
+                    rem["time"],
+                    user.name,
+                    wash_date,
+                    detail,
+                )
+
+    if pending_records:
+        db.add_all(pending_records)
+        db.commit()
+
     return sent_count
 
 

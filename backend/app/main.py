@@ -49,6 +49,10 @@ def _ensure_schema_columns() -> None:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN notify_reminders TEXT"))
             logger.info("Added missing column users.notify_reminders")
+        if "collect_reminders" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN collect_reminders TEXT"))
+            logger.info("Added missing column users.collect_reminders")
         if "booking_reminder_days" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN booking_reminder_days INTEGER"))

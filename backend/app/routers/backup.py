@@ -22,6 +22,7 @@ class BackupUser(BaseModel):
     notify_lead_hours: int = 12
     notify_lead_hours_list: Optional[str] = None
     notify_reminders: Optional[str] = None
+    collect_reminders: Optional[str] = None
     booking_reminder_days: Optional[int] = None
     booking_reminder_repeat_days: Optional[int] = None
     booking_reminder_time: str = "00:00"
@@ -102,6 +103,7 @@ def export_backup(db: Session = Depends(get_db)) -> JSONResponse:
                 notify_lead_hours=u.notify_lead_hours,
                 notify_lead_hours_list=u.notify_lead_hours_list,
                 notify_reminders=u.notify_reminders,
+                collect_reminders=u.collect_reminders,
                 booking_reminder_days=u.booking_reminder_days,
                 booking_reminder_repeat_days=u.booking_reminder_repeat_days,
                 booking_reminder_time=u.booking_reminder_time,

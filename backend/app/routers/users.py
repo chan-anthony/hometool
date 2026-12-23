@@ -55,6 +55,11 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
     else:
         reminders_json = json.dumps([{"day_offset": 0, "time": "07:00"}])
 
+    if payload.collect_reminders is not None:
+        collect_reminders_json = json.dumps([r.model_dump() for r in payload.collect_reminders])
+    else:
+        collect_reminders_json = json.dumps([])
+
     booking_days = (
         payload.booking_reminder_days
         if payload.booking_reminder_days is not None and payload.booking_reminder_days > 0
@@ -73,6 +78,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
         ntfy_topic=topic,
         notify_lead_hours=payload.notify_lead_hours,
         notify_reminders=reminders_json,
+        collect_reminders=collect_reminders_json,
         booking_reminder_days=booking_days,
         booking_reminder_repeat_days=booking_repeat_days,
         booking_reminder_time=payload.booking_reminder_time,
@@ -114,6 +120,8 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
 
     if payload.notify_reminders is not None:
         user.notify_reminders = json.dumps([r.model_dump() for r in payload.notify_reminders])
+    if payload.collect_reminders is not None:
+        user.collect_reminders = json.dumps([r.model_dump() for r in payload.collect_reminders])
     if payload.notify_lead_hours is not None:
         user.notify_lead_hours = payload.notify_lead_hours
     if "booking_reminder_days" in payload.model_fields_set:

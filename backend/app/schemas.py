@@ -23,9 +23,34 @@ class NotifyReminderSlot(BaseModel):
         return clean
 
 
+class CollectReminderSlot(BaseModel):
+    day_offset: int = Field(default=1, ge=0, le=7)  # 0 = same day, 1 = next day, 2 = 2 days after, etc.
+    time: str = Field(default="18:00")
+
+    @field_validator("time")
+    @classmethod
+    def validate_time_hhmm(cls, v: str) -> str:
+        clean = v.strip()
+        if not _TIME_RE.match(clean):
+            raise ValueError("time must be in HH:MM 24-hour format (e.g. 18:00)")
+        return clean
+
+
 def _normalize_reminders(values: list[NotifyReminderSlot]) -> list[NotifyReminderSlot]:
     seen: set[tuple[int, str]] = set()
     unique: list[NotifyReminderSlot] = []
+    for item in values:
+        key = (item.day_offset, item.time)
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    unique.sort(key=lambda r: (r.day_offset, r.time))
+    return unique
+
+
+def _normalize_collect_reminders(values: list[CollectReminderSlot]) -> list[CollectReminderSlot]:
+    seen: set[tuple[int, str]] = set()
+    unique: list[CollectReminderSlot] = []
     for item in values:
         key = (item.day_offset, item.time)
         if key not in seen:
@@ -44,6 +69,7 @@ class UserCreate(BaseModel):
     ntfy_topic: Optional[str] = Field(default=None, max_length=120)
     notify_lead_hours: int = Field(default=12, ge=0, le=336)
     notify_reminders: Optional[list[NotifyReminderSlot]] = Field(default=None)
+    collect_reminders: Optional[list[CollectReminderSlot]] = Field(default=None)
     booking_reminder_days: Optional[int] = Field(default=None, ge=0, le=30)
     booking_reminder_repeat_days: Optional[int] = Field(default=None, ge=0, le=30)
     booking_reminder_time: str = Field(default="00:00")
@@ -68,6 +94,15 @@ class UserCreate(BaseModel):
             return None
         return _normalize_reminders(v)
 
+    @field_validator("collect_reminders")
+    @classmethod
+    def validate_collect_reminders(
+        cls, v: Optional[list[CollectReminderSlot]]
+    ) -> Optional[list[CollectReminderSlot]]:
+        if v is None:
+            return None
+        return _normalize_collect_reminders(v)
+
 
 class UserUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
@@ -75,6 +110,7 @@ class UserUpdate(BaseModel):
     ntfy_topic: Optional[str] = Field(default=None, max_length=120)
     notify_lead_hours: Optional[int] = Field(default=None, ge=0, le=336)
     notify_reminders: Optional[list[NotifyReminderSlot]] = Field(default=None)
+    collect_reminders: Optional[list[CollectReminderSlot]] = Field(default=None)
     booking_reminder_days: Optional[int] = Field(default=None, ge=0, le=30)
     booking_reminder_repeat_days: Optional[int] = Field(default=None, ge=0, le=30)
     booking_reminder_time: Optional[str] = Field(default=None)
@@ -101,6 +137,15 @@ class UserUpdate(BaseModel):
             return None
         return _normalize_reminders(v)
 
+    @field_validator("collect_reminders")
+    @classmethod
+    def validate_collect_reminders(
+        cls, v: Optional[list[CollectReminderSlot]]
+    ) -> Optional[list[CollectReminderSlot]]:
+        if v is None:
+            return None
+        return _normalize_collect_reminders(v)
+
 
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -111,6 +156,7 @@ class UserOut(BaseModel):
     ntfy_topic: Optional[str]
     notify_lead_hours: int
     notify_reminders: list[NotifyReminderSlot] = Field(validation_alias="notify_reminders_values")
+    collect_reminders: list[CollectReminderSlot] = Field(validation_alias="collect_reminders_values")
     booking_reminder_days: Optional[int]
     booking_reminder_repeat_days: Optional[int]
     booking_reminder_time: str

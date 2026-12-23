@@ -12,6 +12,7 @@ import {
   Plus,
   Save,
   Send,
+  Shirt,
   Trash2,
   Upload,
   User as UserIcon,
@@ -45,19 +46,20 @@ const COLOR_SWATCHES = [
 
 const PRESET_REMINDERS: NotifyReminderSlot[] = [
   { day_offset: -1, time: "20:00" },
-  { day_offset: 0, time: "07:00" },
-  { day_offset: 0, time: "12:00" },
   { day_offset: 0, time: "18:00" },
   { day_offset: 0, time: "21:00" },
 ];
 
 const DEFAULT_REMINDERS: NotifyReminderSlot[] = [{ day_offset: 0, time: "07:00" }];
 
+const PRESET_COLLECT_REMINDERS: NotifyReminderSlot[] = [];
+
 interface UserDraft {
   name: string;
   avatar_color: string;
   ntfy_topic: string;
   notify_reminders: NotifyReminderSlot[];
+  collect_reminders: NotifyReminderSlot[];
   booking_reminder_days: number | null;
   booking_reminder_repeat_days: number | null;
   notify_when_next_to_book: boolean;
@@ -100,6 +102,11 @@ function isDraftDirty(user: User, draft: UserDraft): boolean {
   );
   const origKey = origReminders.map(reminderKey).join(",");
   const draftKey = sortReminders(draft.notify_reminders).map(reminderKey).join(",");
+  const origCollect = sortReminders(
+    Array.isArray(user.collect_reminders) ? user.collect_reminders : []
+  );
+  const origCollectKey = origCollect.map(reminderKey).join(",");
+  const draftCollectKey = sortReminders(draft.collect_reminders).map(reminderKey).join(",");
   return (
     draft.name !== user.name ||
     draft.avatar_color !== user.avatar_color ||
@@ -109,7 +116,8 @@ function isDraftDirty(user: User, draft: UserDraft): boolean {
     draft.notify_when_next_to_book !== Boolean(user.notify_when_next_to_book) ||
     draft.in_lunch_rotation !== user.in_lunch_rotation ||
     draft.in_dinner_rotation !== user.in_dinner_rotation ||
-    draftKey !== origKey
+    draftKey !== origKey ||
+    draftCollectKey !== origCollectKey
   );
 }
 
@@ -118,6 +126,12 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [drafts, setDrafts] = useState<Record<number, UserDraft>>({});
   const [customInputs, setCustomInputs] = useState<Record<number, CustomReminderInput>>({});
+  const [customCollectInputs, setCustomCollectInputs] = useState<
+    Record<number, CustomReminderInput>
+  >({});
+  const [customOptionsByScope, setCustomOptionsByScope] = useState<
+    Record<string, NotifyReminderSlot[]>
+  >({});
   const [savingId, setSavingId] = useState<number | null>(null);
   const [savedId, setSavedId] = useState<number | null>(null);
   const [pendingDeleteUser, setPendingDeleteUser] = useState<User | null>(null);
@@ -142,12 +156,17 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
   // New user form (defaults to 07:00 on washing day)
   const [newName, setNewName] = useState("");
   const [newReminders, setNewReminders] = useState<NotifyReminderSlot[]>(DEFAULT_REMINDERS);
+  const [newCollectReminders, setNewCollectReminders] = useState<NotifyReminderSlot[]>([]);
   const [newBookingDays, setNewBookingDays] = useState<number | null>(null);
   const [newBookingRepeatDays, setNewBookingRepeatDays] = useState<number | null>(null);
   const [newNotifyWhenNext, setNewNotifyWhenNext] = useState<boolean>(false);
   const [newCustom, setNewCustom] = useState<CustomReminderInput>({
     day_offset: 0,
     time: "19:00",
+  });
+  const [newCollectCustom, setNewCollectCustom] = useState<CustomReminderInput>({
+    day_offset: 1,
+    time: "18:00",
   });
   const [newLunch, setNewLunch] = useState(true);
   const [newDinner, setNewDinner] = useState(true);
@@ -156,7 +175,9 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
   function formatDayOffset(offset: number): string {
     if (offset === 0) return t.reminderDaySame;
     if (offset === -1) return t.reminderDayBefore1;
-    return t.reminderDayBeforeN(Math.abs(offset));
+    if (offset < 0) return t.reminderDayBeforeN(Math.abs(offset));
+    if (offset === 1) return t.reminderDayAfter1;
+    return t.reminderDayAfterN(offset);
   }
 
   function formatReminderLabel(r: NotifyReminderSlot): string {
@@ -171,11 +192,13 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     const next: Record<number, UserDraft> = {};
     for (const u of users) {
       const list = Array.isArray(u.notify_reminders) ? u.notify_reminders : DEFAULT_REMINDERS;
+      const collectList = Array.isArray(u.collect_reminders) ? u.collect_reminders : [];
       next[u.id] = {
         name: u.name,
         avatar_color: u.avatar_color,
         ntfy_topic: u.ntfy_topic ?? "",
         notify_reminders: sortReminders(list),
+        collect_reminders: sortReminders(collectList),
         booking_reminder_days: u.booking_reminder_days ?? null,
         booking_reminder_repeat_days: u.booking_reminder_repeat_days ?? null,
         notify_when_next_to_book: Boolean(u.notify_when_next_to_book),
@@ -204,6 +227,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         avatar_color: d.avatar_color,
         ntfy_topic: d.ntfy_topic.trim() || "",
         notify_reminders: d.notify_reminders,
+        collect_reminders: d.collect_reminders,
         booking_reminder_days: d.booking_reminder_days ?? 0,
         booking_reminder_repeat_days: d.booking_reminder_repeat_days ?? 0,
         booking_reminder_time: "00:00",
@@ -273,6 +297,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         name: newName.trim(),
         ntfy_topic: null,
         notify_reminders: newReminders,
+        collect_reminders: newCollectReminders,
         booking_reminder_days: newBookingDays ?? 0,
         booking_reminder_repeat_days: newBookingRepeatDays ?? 0,
         booking_reminder_time: "00:00",
@@ -282,10 +307,18 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
       });
       setNewName("");
       setNewReminders(DEFAULT_REMINDERS);
+      setNewCollectReminders([]);
       setNewBookingDays(null);
       setNewBookingRepeatDays(null);
       setNewNotifyWhenNext(false);
       setNewCustom({ day_offset: 0, time: "19:00" });
+      setNewCollectCustom({ day_offset: 1, time: "18:00" });
+      setCustomOptionsByScope((prev) => {
+        const next = { ...prev };
+        delete next["wash-new"];
+        delete next["collect-new"];
+        return next;
+      });
       setNewLunch(true);
       setNewDinner(true);
       setShowAddForm(false);
@@ -378,14 +411,33 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     }
   }
 
+  function addCustomOption(scopeKey: string, slot: NotifyReminderSlot) {
+    setCustomOptionsByScope((prev) => ({
+      ...prev,
+      [scopeKey]: sortReminders([...(prev[scopeKey] ?? []), slot]),
+    }));
+  }
+
+  function removeCustomOption(scopeKey: string, slot: NotifyReminderSlot) {
+    const key = reminderKey(slot);
+    setCustomOptionsByScope((prev) => ({
+      ...prev,
+      [scopeKey]: (prev[scopeKey] ?? []).filter((r) => reminderKey(r) !== key),
+    }));
+  }
+
   function renderReminderPicker(
+    scopeKey: string,
     selected: NotifyReminderSlot[],
     onChange: (next: NotifyReminderSlot[]) => void,
     customInput: CustomReminderInput,
     onCustomChange: (next: CustomReminderInput) => void
   ) {
     const presetKeys = new Set(PRESET_REMINDERS.map(reminderKey));
-    const customSelected = selected.filter((r) => !presetKeys.has(reminderKey(r)));
+    const customChips = sortReminders([
+      ...(customOptionsByScope[scopeKey] ?? []),
+      ...selected.filter((r) => !presetKeys.has(reminderKey(r))),
+    ]).filter((r) => !presetKeys.has(reminderKey(r)));
 
     return (
       <div className="space-y-2.5 rounded-xl bg-blue-950/25 border border-blue-500/30 border-l-4 border-l-blue-400 p-3">
@@ -421,19 +473,44 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
             );
           })}
 
-          {/* Any Custom Reminders Added */}
-          {customSelected.map((r) => {
+          {/* Any Custom Reminders Added (toggleable, with separate remove X) */}
+          {customChips.map((r) => {
             const key = reminderKey(r);
+            const active = selected.some((item) => reminderKey(item) === key);
             return (
-              <button
+              <div
                 key={`custom-${key}`}
-                type="button"
-                onClick={() => onChange(toggleReminder(selected, r))}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border border-blue-400 bg-blue-600 text-white transition active:scale-95 inline-flex items-center gap-1.5"
+                className={`min-h-[38px] rounded-xl text-xs font-semibold border transition inline-flex items-center overflow-hidden ${
+                  active
+                    ? "border-blue-400 bg-blue-600 text-white shadow-sm"
+                    : "border-[#262d3a] bg-[#12161c] text-slate-400 hover:text-slate-200 hover:border-[#364154]"
+                }`}
               >
-                {formatReminderLabel(r)}
-                <X className="w-3.5 h-3.5" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addCustomOption(scopeKey, r);
+                    onChange(toggleReminder(selected, r));
+                  }}
+                  className="h-full pl-3 pr-1.5 py-1.5 inline-flex items-center gap-1.5 active:scale-95"
+                >
+                  {active && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                  {formatReminderLabel(r)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeCustomOption(scopeKey, r);
+                    onChange(selected.filter((item) => reminderKey(item) !== key));
+                  }}
+                  aria-label={`Remove ${formatReminderLabel(r)}`}
+                  className={`h-full px-2 py-1.5 inline-flex items-center transition ${
+                    active ? "hover:bg-blue-700/80 text-blue-100" : "hover:bg-[#1e2430] text-slate-500 hover:text-slate-200"
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             );
           })}
         </div>
@@ -464,12 +541,11 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
             disabled={!customInput.time}
             onClick={() => {
               if (!customInput.time) return;
-              onChange(
-                sortReminders([
-                  ...selected,
-                  { day_offset: customInput.day_offset, time: customInput.time },
-                ])
-              );
+              const slot = { day_offset: customInput.day_offset, time: customInput.time };
+              if (!presetKeys.has(reminderKey(slot))) {
+                addCustomOption(scopeKey, slot);
+              }
+              onChange(sortReminders([...selected, slot]));
             }}
             className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#2d3545] bg-[#1b202a] hover:bg-[#242b38] text-xs font-semibold text-slate-200 disabled:opacity-40 transition"
           >
@@ -478,6 +554,120 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         </div>
 
         <p className="text-[11px] text-slate-500">{t.reminderFollowupHint}</p>
+      </div>
+    );
+  }
+
+  function renderCollectReminderPicker(
+    scopeKey: string,
+    selected: NotifyReminderSlot[],
+    onChange: (next: NotifyReminderSlot[]) => void,
+    customInput: CustomReminderInput,
+    onCustomChange: (next: CustomReminderInput) => void
+  ) {
+    const presetKeys = new Set(PRESET_COLLECT_REMINDERS.map(reminderKey));
+    const customChips = sortReminders([
+      ...(customOptionsByScope[scopeKey] ?? []),
+      ...selected.filter((r) => !presetKeys.has(reminderKey(r))),
+    ]).filter((r) => !presetKeys.has(reminderKey(r)));
+
+    return (
+      <div className="space-y-2.5 rounded-xl bg-violet-950/25 border border-violet-500/30 border-l-4 border-l-violet-400 p-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <label className="text-xs font-bold text-violet-200 inline-flex items-center gap-1.5">
+            <Shirt className="w-3.5 h-3.5 text-violet-400" />
+            {t.collectReminderTitle}
+          </label>
+          <span className="text-xs font-semibold text-violet-300">
+            {t.collectReminderCountSummary(selected.length)}
+          </span>
+        </div>
+
+        {/* Custom Collect Reminders Added (toggleable, with separate remove X) */}
+        {customChips.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {customChips.map((r) => {
+              const key = reminderKey(r);
+              const active = selected.some((item) => reminderKey(item) === key);
+              return (
+                <div
+                  key={`custom-collect-${key}`}
+                  className={`min-h-[38px] rounded-xl text-xs font-semibold border transition inline-flex items-center overflow-hidden ${
+                    active
+                      ? "border-violet-400 bg-violet-600 text-white shadow-sm"
+                      : "border-[#262d3a] bg-[#12161c] text-slate-400 hover:text-slate-200 hover:border-[#364154]"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addCustomOption(scopeKey, r);
+                      onChange(toggleReminder(selected, r));
+                    }}
+                    className="h-full pl-3 pr-1.5 py-1.5 inline-flex items-center gap-1.5 active:scale-95"
+                  >
+                    {active && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                    {formatReminderLabel(r)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      removeCustomOption(scopeKey, r);
+                      onChange(selected.filter((item) => reminderKey(item) !== key));
+                    }}
+                    aria-label={`Remove ${formatReminderLabel(r)}`}
+                    className={`h-full px-2 py-1.5 inline-flex items-center transition ${
+                      active ? "hover:bg-violet-700/80 text-violet-100" : "hover:bg-[#1e2430] text-slate-500 hover:text-slate-200"
+                    }`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Custom Day + Time Adder */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={customInput.day_offset}
+            onChange={(e) =>
+              onCustomChange({ ...customInput, day_offset: Number(e.target.value) })
+            }
+            className="min-h-[38px] rounded-xl border border-[#2d3545] bg-[#11141a] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
+          >
+            <option value={0}>{t.reminderDaySame}</option>
+            <option value={1}>{t.reminderDayAfter1}</option>
+            <option value={2}>{t.reminderDayAfterN(2)}</option>
+            <option value={3}>{t.reminderDayAfterN(3)}</option>
+          </select>
+
+          <input
+            type="time"
+            value={customInput.time}
+            onChange={(e) => onCustomChange({ ...customInput, time: e.target.value })}
+            className="min-h-[38px] rounded-xl border border-[#2d3545] bg-[#11141a] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
+          />
+
+          <button
+            type="button"
+            disabled={!customInput.time}
+            onClick={() => {
+              if (!customInput.time) return;
+              const slot = { day_offset: customInput.day_offset, time: customInput.time };
+              if (!presetKeys.has(reminderKey(slot))) {
+                addCustomOption(scopeKey, slot);
+              }
+              onChange(sortReminders([...selected, slot]));
+            }}
+            className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#2d3545] bg-[#1b202a] hover:bg-[#242b38] text-xs font-semibold text-slate-200 disabled:opacity-40 transition"
+          >
+            + {t.addCustomHourBtn}
+          </button>
+        </div>
+
+        <p className="text-[11px] text-slate-500">{t.collectReminderHint}</p>
       </div>
     );
   }
@@ -697,8 +887,6 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
               />
             </div>
 
-            {renderReminderPicker(newReminders, setNewReminders, newCustom, setNewCustom)}
-
             {renderBookingReminderCard(
               newBookingDays,
               newBookingRepeatDays,
@@ -706,6 +894,22 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
               setNewBookingDays,
               setNewBookingRepeatDays,
               setNewNotifyWhenNext
+            )}
+
+            {renderReminderPicker(
+              "wash-new",
+              newReminders,
+              setNewReminders,
+              newCustom,
+              setNewCustom
+            )}
+
+            {renderCollectReminderPicker(
+              "collect-new",
+              newCollectReminders,
+              setNewCollectReminders,
+              newCollectCustom,
+              setNewCollectCustom
             )}
 
             <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
@@ -748,6 +952,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
             const d = drafts[u.id];
             if (!d) return null;
             const customVal = customInputs[u.id] ?? { day_offset: 0, time: "19:00" };
+            const customCollectVal = customCollectInputs[u.id] ?? { day_offset: 1, time: "18:00" };
             const isExpanded = expandedUserId === u.id;
             const dirty = isDraftDirty(u, d);
             const showColors = colorPickerUserId === u.id;
@@ -792,6 +997,14 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                       </div>
                       <div className="flex items-center gap-1.5 flex-wrap mt-1 text-[11px] text-slate-400">
                         <span>{t.reminderCountSummary(d.notify_reminders.length)}</span>
+                        {d.collect_reminders.length > 0 && (
+                          <>
+                            <span className="text-slate-600">·</span>
+                            <span className="text-violet-300">
+                              {t.collectReminderSummary(d.collect_reminders.length)}
+                            </span>
+                          </>
+                        )}
                         {d.booking_reminder_days !== null && (
                           <>
                             <span className="text-slate-600">·</span>
@@ -887,15 +1100,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                       )}
                     </div>
 
-                    {/* 2. Before / On Washing Day Reminder Picker */}
-                    {renderReminderPicker(
-                      d.notify_reminders,
-                      (next) => updateDraft(u.id, { notify_reminders: next }),
-                      customVal,
-                      (val) => setCustomInputs((prev) => ({ ...prev, [u.id]: val }))
-                    )}
-
-                    {/* 3. Idle Booking Reminder Picker */}
+                    {/* 2. Idle Booking Reminder Picker */}
                     {renderBookingReminderCard(
                       d.booking_reminder_days,
                       d.booking_reminder_repeat_days,
@@ -903,6 +1108,24 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                       (next) => updateDraft(u.id, { booking_reminder_days: next }),
                       (next) => updateDraft(u.id, { booking_reminder_repeat_days: next }),
                       (next) => updateDraft(u.id, { notify_when_next_to_book: next })
+                    )}
+
+                    {/* 3. Before / On Washing Day Reminder Picker */}
+                    {renderReminderPicker(
+                      `wash-${u.id}`,
+                      d.notify_reminders,
+                      (next) => updateDraft(u.id, { notify_reminders: next }),
+                      customVal,
+                      (val) => setCustomInputs((prev) => ({ ...prev, [u.id]: val }))
+                    )}
+
+                    {/* 4. Take Down Clothes Reminder Picker */}
+                    {renderCollectReminderPicker(
+                      `collect-${u.id}`,
+                      d.collect_reminders,
+                      (next) => updateDraft(u.id, { collect_reminders: next }),
+                      customCollectVal,
+                      (val) => setCustomCollectInputs((prev) => ({ ...prev, [u.id]: val }))
                     )}
 
                     {/* 4. Dishwashing Rotation */}

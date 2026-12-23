@@ -8,6 +8,10 @@ def test_backup_export_and_restore_roundtrip(client):
                 {"day_offset": -1, "time": "20:00"},
                 {"day_offset": 0, "time": "07:00"},
             ],
+            "collect_reminders": [
+                {"day_offset": 1, "time": "18:00"},
+                {"day_offset": 1, "time": "21:00"},
+            ],
         },
     ).json()
     bob = client.post("/api/users", json={"name": "Bob"}).json()
@@ -49,6 +53,10 @@ def test_backup_export_and_restore_roundtrip(client):
     assert users_after[0]["notify_reminders"] == [
         {"day_offset": -1, "time": "20:00"},
         {"day_offset": 0, "time": "07:00"},
+    ]
+    assert users_after[0]["collect_reminders"] == [
+        {"day_offset": 1, "time": "18:00"},
+        {"day_offset": 1, "time": "21:00"},
     ]
     assert client.get("/api/laundry/day/2026-12-10").json()["state"] == "washed"
     assert client.get("/api/laundry/day/2026-12-25").json()["winner"]["user"]["name"] == "Bob"

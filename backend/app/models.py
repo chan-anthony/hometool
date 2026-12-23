@@ -22,6 +22,7 @@ class User(Base):
     notify_lead_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=12)
     notify_lead_hours_list: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     notify_reminders: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    collect_reminders: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     booking_reminder_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
     booking_reminder_repeat_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
     booking_reminder_time: Mapped[str] = mapped_column(String(5), nullable=False, default="00:00")
@@ -69,6 +70,30 @@ class User(Base):
             except Exception:
                 pass
         return [{"day_offset": 0, "time": "07:00"}]
+
+    @property
+    def collect_reminders_values(self) -> list[dict]:
+        """Return sorted list of {'day_offset': int, 'time': 'HH:MM'} post-wash collect reminders (default: empty)."""
+        if self.collect_reminders is not None:
+            try:
+                parsed = json.loads(self.collect_reminders)
+                if isinstance(parsed, list):
+                    cleaned: list[dict] = []
+                    seen: set[tuple[int, str]] = set()
+                    for item in parsed:
+                        if not isinstance(item, dict):
+                            continue
+                        day_offset = int(item.get("day_offset", 1))
+                        time_str = str(item.get("time", "18:00"))
+                        key = (day_offset, time_str)
+                        if key not in seen:
+                            seen.add(key)
+                            cleaned.append({"day_offset": day_offset, "time": time_str})
+                    cleaned.sort(key=lambda r: (r["day_offset"], r["time"]))
+                    return cleaned
+            except Exception:
+                pass
+        return []
 
 
 class LaundryRequest(Base):
