@@ -782,24 +782,55 @@ export function LaundryView({
             <div>
               <p className="font-semibold text-slate-200 mb-2">{t.debugAllUsersLastWash}</p>
               <div className="flex flex-wrap gap-2">
-                {users.map((u) => {
-                  const lastDate = calendar?.user_last_washed[String(u.id)] ?? null;
-                  return (
-                    <div
-                      key={u.id}
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#12161c] border border-[#252c38] px-2.5 py-1.5 font-mono text-[11px]"
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: u.avatar_color }}
-                      />
-                      <span className="font-semibold text-slate-200">{u.name}</span>
-                      <span className="text-slate-400">
-                        {lastDate ?? t.debugNeverInfinity}
-                      </span>
-                    </div>
-                  );
-                })}
+                {(() => {
+                  const eligible = users.filter((u) => u.include_in_laundry_next_ranking);
+                  const sortedEligible = [...eligible].sort((a, b) => {
+                    const da = calendar?.user_last_washed[String(a.id)] ?? null;
+                    const db = calendar?.user_last_washed[String(b.id)] ?? null;
+                    if (da === null && db !== null) return -1;
+                    if (da !== null && db === null) return 1;
+                    if (da !== null && db !== null && da !== db) return da.localeCompare(db);
+                    return a.id - b.id;
+                  });
+                  const nextCandidateId = sortedEligible[0]?.id ?? null;
+
+                  return users.map((u) => {
+                    const lastDate = calendar?.user_last_washed[String(u.id)] ?? null;
+                    const isExcluded = !u.include_in_laundry_next_ranking;
+                    const isNextCandidate = u.id === nextCandidateId;
+                    return (
+                      <div
+                        key={u.id}
+                        className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] ${
+                          isExcluded
+                            ? "bg-[#101318] border-[#1f2530] opacity-55"
+                            : isNextCandidate
+                              ? "bg-blue-950/30 border-blue-500/50"
+                              : "bg-[#12161c] border-[#252c38]"
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: u.avatar_color }}
+                        />
+                        <span className="font-semibold text-slate-200">{u.name}</span>
+                        <span className="text-slate-400">
+                          {lastDate ?? t.debugNeverInfinity}
+                        </span>
+                        {isNextCandidate && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-sans font-semibold">
+                            {t.debugNextCandidateBadge}
+                          </span>
+                        )}
+                        {isExcluded && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#1d2330] text-slate-400 text-[10px] font-sans font-semibold">
+                            {t.debugExcludedBadge}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  });
+                })()}
               </div>
             </div>
           </div>

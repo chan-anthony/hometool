@@ -133,6 +133,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     Record<string, NotifyReminderSlot[]>
   >({});
   const [savingId, setSavingId] = useState<number | null>(null);
+  const [togglingPoolId, setTogglingPoolId] = useState<number | null>(null);
   const [savedId, setSavedId] = useState<number | null>(null);
   const [pendingDeleteUser, setPendingDeleteUser] = useState<User | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -242,6 +243,21 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
       setError(err instanceof Error ? err.message : t.saveUserError);
     } finally {
       setSavingId(null);
+    }
+  }
+
+  async function handleToggleLaundryPool(user: User) {
+    setTogglingPoolId(user.id);
+    setError(null);
+    try {
+      await api.updateUser(user.id, {
+        include_in_laundry_next_ranking: !user.include_in_laundry_next_ranking,
+      });
+      await onRefreshUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.saveUserError);
+    } finally {
+      setTogglingPoolId(null);
     }
   }
 
@@ -1313,6 +1329,43 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                     </div>
                   )}
                 </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Laundry "Next to Book" Ranking Pool (shown when global Debug Mode is enabled) */}
+      {debugMode && users.length > 0 && (
+        <div className="bg-[#161a21] rounded-2xl border border-amber-700/50 p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Shirt className="w-4 h-4 text-amber-400" />
+            <h2 className="text-sm font-bold text-amber-300">{t.debugLaundryPoolTitle}</h2>
+          </div>
+          <p className="text-xs text-slate-400">{t.debugLaundryPoolDesc}</p>
+          <div className="flex flex-wrap gap-2">
+            {users.map((u) => {
+              const included = u.include_in_laundry_next_ranking;
+              const busy = togglingPoolId === u.id;
+              return (
+                <button
+                  key={`laundry-pool-${u.id}`}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleToggleLaundryPool(u)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition active:scale-95 disabled:opacity-50 inline-flex items-center gap-2 ${
+                    included
+                      ? "border-amber-400/70 bg-amber-500/20 text-amber-100"
+                      : "border-[#262d3a] bg-[#12161c] text-slate-500 hover:text-slate-300 hover:border-[#364154]"
+                  }`}
+                >
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${included ? "" : "opacity-40"}`}
+                    style={{ backgroundColor: u.avatar_color }}
+                  />
+                  <span>{u.name}</span>
+                  {included && <Check className="w-3.5 h-3.5 stroke-[3] text-amber-300" />}
+                </button>
               );
             })}
           </div>

@@ -73,6 +73,12 @@ def _ensure_schema_columns() -> None:
                     text("ALTER TABLE users ADD COLUMN notify_when_next_to_book BOOLEAN NOT NULL DEFAULT FALSE")
                 )
             logger.info("Added missing column users.notify_when_next_to_book")
+        if "include_in_laundry_next_ranking" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN include_in_laundry_next_ranking BOOLEAN NOT NULL DEFAULT TRUE")
+                )
+            logger.info("Added missing column users.include_in_laundry_next_ranking")
 
 
 def _init_db_with_retry(max_attempts: int = 10, delay_seconds: float = 1.5) -> None:

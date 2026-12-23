@@ -17,6 +17,7 @@ export interface User {
   booking_reminder_repeat_days: number | null;
   booking_reminder_time: string;
   notify_when_next_to_book: boolean;
+  include_in_laundry_next_ranking: boolean;
   in_lunch_rotation: boolean;
   in_dinner_rotation: boolean;
   lunch_count_offset: number;

@@ -642,7 +642,13 @@ def check_and_send_next_candidate_booking_notifications(
     if has_upcoming_booking is not None:
         return 0
 
-    all_users = list(db.scalars(select(User).order_by(User.id.asc())).all())
+    all_users = list(
+        db.scalars(
+            select(User)
+            .where(User.include_in_laundry_next_ranking.is_(True))
+            .order_by(User.id.asc())
+        ).all()
+    )
     if not all_users:
         return 0
 

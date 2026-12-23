@@ -675,6 +675,56 @@ def test_next_best_candidate_booking_notification(client, db_session):
     )
 
 
+def test_excluded_utility_user_does_not_block_next_candidate_notification(client, db_session):
+    alice = client.post(
+        "/api/users",
+        json={"name": "Alice", "ntfy_topic": "family-alice", "notify_when_next_to_book": True},
+    ).json()
+    bob = client.post(
+        "/api/users",
+        json={"name": "Bob", "ntfy_topic": "family-bob", "notify_when_next_to_book": True},
+    ).json()
+    home = _create_user(client, "home")
+    assert home["include_in_laundry_next_ranking"] is True
+
+    # Alice washed Dec 10, Bob washed Dec 20, home NEVER washed
+    client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-10"})
+    client.post("/api/laundry/mark-washed", json={"user_id": bob["id"], "target_date": "2026-12-20"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+
+    # While home is included in ranking, home (never washed) ranks #1 and blocks Alice
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 22, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+    # Exclude home from next-to-book ranking via PATCH
+    patch_resp = client.patch(
+        f"/api/users/{home['id']}",
+        json={"include_in_laundry_next_ranking": False},
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.json()["include_in_laundry_next_ranking"] is False
+
+    # Now Alice (longest-waiting included user) receives the notification
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 22, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[0][0] == "family-alice"
+
+
 def test_collect_clothes_reminders_multiple_slots_dedup_and_unwash(client, db_session):
     # Disabled by default for new users
     default_user = _create_user(client, "DefaultOff", ntfy_topic="family-off")
