@@ -153,9 +153,9 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
   const [colorPickerUserId, setColorPickerUserId] = useState<number | null>(null);
   const [showAddForm, setShowAddForm] = useState<boolean>(users.length === 0);
 
-  // New user form (defaults to 07:00 on washing day)
+  // New user form (defaults to no washing reminders and not in lunch/dinner rotation)
   const [newName, setNewName] = useState("");
-  const [newReminders, setNewReminders] = useState<NotifyReminderSlot[]>(DEFAULT_REMINDERS);
+  const [newReminders, setNewReminders] = useState<NotifyReminderSlot[]>([]);
   const [newCollectReminders, setNewCollectReminders] = useState<NotifyReminderSlot[]>([]);
   const [newBookingDays, setNewBookingDays] = useState<number | null>(null);
   const [newBookingRepeatDays, setNewBookingRepeatDays] = useState<number | null>(null);
@@ -168,8 +168,8 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     day_offset: 2,
     time: "18:00",
   });
-  const [newLunch, setNewLunch] = useState(true);
-  const [newDinner, setNewDinner] = useState(true);
+  const [newLunch, setNewLunch] = useState(false);
+  const [newDinner, setNewDinner] = useState(false);
   const [adding, setAdding] = useState(false);
 
   function formatDayOffset(offset: number): string {
@@ -306,7 +306,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         in_dinner_rotation: newDinner,
       });
       setNewName("");
-      setNewReminders(DEFAULT_REMINDERS);
+      setNewReminders([]);
       setNewCollectReminders([]);
       setNewBookingDays(null);
       setNewBookingRepeatDays(null);
@@ -319,8 +319,8 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         delete next["collect-new"];
         return next;
       });
-      setNewLunch(true);
-      setNewDinner(true);
+      setNewLunch(false);
+      setNewDinner(false);
       setShowAddForm(false);
       await onRefreshUsers();
     } catch (err) {

@@ -200,7 +200,12 @@ export function App() {
               />
             )}
             {activeTab === "dishes" && (
-              <DishesView users={users} serverToday={serverToday} debugMode={debugMode} />
+              <DishesView
+                users={users}
+                serverToday={serverToday}
+                debugMode={debugMode}
+                onOpenSettings={() => setActiveTab("settings")}
+              />
             )}
             {activeTab === "settings" && (
               <SettingsView

@@ -130,6 +130,7 @@ const translations = {
     activeCount: (n: number) => `${n} 人輪班`,
     noParticipants: '尚未有成員參加。',
     nextBadge: '下一位',
+    dishNextTurn: (name: string) => `輪到 ${name}`,
     lastMealWash: (meal: string, date: string, days: number | null) =>
       days !== null ? `上次${meal}：${date}（${days} 天前）` : `上次${meal}：${date}`,
     neverWashedMeal: (meal: string) => `尚未洗過${meal}`,
@@ -390,6 +391,7 @@ const translations = {
     activeCount: (n: number) => `${n} active`,
     noParticipants: 'No participants yet.',
     nextBadge: 'Next',
+    dishNextTurn: (name: string) => `Next: ${name}`,
     lastMealWash: (meal: string, date: string, days: number | null) =>
       days !== null ? `Last ${meal}: ${date} (${days}d ago)` : `Last ${meal}: ${date}`,
     neverWashedMeal: (meal: string) => `Never washed ${meal}`,

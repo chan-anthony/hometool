@@ -2,12 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bug,
   Calendar as CalendarIcon,
-  Check,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Moon,
   RotateCcw,
   Sun,
@@ -16,14 +13,16 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n";
-import type { DishLog, DishMealStatus, DishOverviewResponse, MealType, User } from "../types";
-import { getMonthBounds, parseYMD } from "../utils/date";
+import type { DishLog, DishOverviewResponse, MealType, User } from "../types";
+import { addDaysYMD, parseYMD } from "../utils/date";
+import { AutoFitText } from "./AutoFitText";
 import { ConfirmModal } from "./ConfirmModal";
 
 interface DishesViewProps {
   users: User[];
   serverToday: string;
   debugMode: boolean;
+  onOpenSettings: () => void;
 }
 
 interface ToastState {
@@ -32,21 +31,20 @@ interface ToastState {
   undoMeta?: { date: string; meal: string };
 }
 
-export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
+export function DishesView({
+  users,
+  serverToday,
+  debugMode,
+  onOpenSettings,
+}: DishesViewProps) {
   const { t, weekdays, locale } = useI18n();
   const [overview, setOverview] = useState<DishOverviewResponse | null>(null);
   const todayStr = overview?.today ?? serverToday;
-  const initialToday = parseYMD(serverToday);
 
-  const [monthLogs, setMonthLogs] = useState<DishLog[]>([]);
-  const [viewYear, setViewYear] = useState(initialToday.getFullYear());
-  const [viewMonth, setViewMonth] = useState(initialToday.getMonth());
+  const [windowAnchorDate, setWindowAnchorDate] = useState(serverToday);
   const [selectedDate, setSelectedDate] = useState(serverToday);
+  const [windowLogs, setWindowLogs] = useState<DishLog[]>([]);
 
-  const [showOtherByMeal, setShowOtherByMeal] = useState<Record<MealType, boolean>>({
-    lunch: false,
-    dinner: false,
-  });
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [pendingDeletePastLog, setPendingDeletePastLog] = useState<{
@@ -77,23 +75,46 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
     };
   }, []);
 
+  const { windowStart, windowEnd, windowDates, rangeLabel } = useMemo(() => {
+    const anchor = parseYMD(windowAnchorDate);
+    const mondayOffset = (anchor.getDay() + 6) % 7;
+    const anchorMonday = addDaysYMD(windowAnchorDate, -mondayOffset);
+    const start = addDaysYMD(anchorMonday, -14); // 2 weeks before anchor's week + anchor's week (3 weeks total)
+    const dates: string[] = [];
+    for (let i = 0; i < 21; i++) {
+      dates.push(addDaysYMD(start, i));
+    }
+    const end = dates[dates.length - 1];
+    const startDate = parseYMD(start);
+    const endDate = parseYMD(end);
+    const sameMonth =
+      startDate.getFullYear() === endDate.getFullYear() &&
+      startDate.getMonth() === endDate.getMonth();
+    const sameYear = startDate.getFullYear() === endDate.getFullYear();
+    const label = sameMonth
+      ? startDate.toLocaleString(locale, { month: "long", year: "numeric" })
+      : sameYear
+        ? `${startDate.toLocaleString(locale, { month: "short", year: "numeric" })} – ${endDate.toLocaleString(locale, { month: "short" })}`
+        : `${startDate.toLocaleString(locale, { month: "short", year: "numeric" })} – ${endDate.toLocaleString(locale, { month: "short", year: "numeric" })}`;
+    return { windowStart: start, windowEnd: end, windowDates: dates, rangeLabel: label };
+  }, [windowAnchorDate, locale]);
+
   const loadData = useCallback(async () => {
-    const { start, end } = getMonthBounds(viewYear, viewMonth);
     setLoading(true);
     setError(null);
     try {
       const [ov, logsRes] = await Promise.all([
         api.getDishOverview(),
-        api.getDishLogs(undefined, 200, start, end),
+        api.getDishLogs(undefined, 200, windowStart, windowEnd),
       ]);
       setOverview(ov);
-      setMonthLogs(logsRes);
+      setWindowLogs(logsRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.loadDishesError);
     } finally {
       setLoading(false);
     }
-  }, [viewYear, viewMonth, t.loadDishesError]);
+  }, [windowStart, windowEnd, t.loadDishesError]);
 
   useEffect(() => {
     void loadData();
@@ -101,7 +122,7 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
 
   const logsByDate = useMemo(() => {
     const map = new Map<string, { lunch?: DishLog; dinner?: DishLog }>();
-    for (const log of monthLogs) {
+    for (const log of windowLogs) {
       const entry = map.get(log.wash_date) ?? {};
       if (log.meal_type === "lunch" && !entry.lunch) {
         entry.lunch = log;
@@ -111,42 +132,33 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
       map.set(log.wash_date, entry);
     }
     return map;
-  }, [monthLogs]);
+  }, [windowLogs]);
 
   const lunchUsers = useMemo(() => users.filter((u) => u.in_lunch_rotation), [users]);
   const dinnerUsers = useMemo(() => users.filter((u) => u.in_dinner_rotation), [users]);
 
-  const { firstWeekday, daysInMonth, monthLabel } = useMemo(() => {
-    const first = new Date(viewYear, viewMonth, 1);
-    return {
-      firstWeekday: (first.getDay() + 6) % 7,
-      daysInMonth: new Date(viewYear, viewMonth + 1, 0).getDate(),
-      monthLabel: first.toLocaleString(locale, { month: "long", year: "numeric" }),
-    };
-  }, [viewYear, viewMonth, locale]);
   const calendarWeekdays = useMemo(
     () => [...weekdays.slice(1), weekdays[0]],
     [weekdays]
   );
 
-  function prevMonth() {
-    const nextY = viewMonth === 0 ? viewYear - 1 : viewYear;
-    const nextM = viewMonth === 0 ? 11 : viewMonth - 1;
-    setViewYear(nextY);
-    setViewMonth(nextM);
+  function selectDateAndSyncWindow(ymd: string) {
+    setSelectedDate(ymd);
+    if (ymd < windowStart || ymd > windowEnd) {
+      setWindowAnchorDate(ymd);
+    }
   }
 
-  function nextMonth() {
-    const nextY = viewMonth === 11 ? viewYear + 1 : viewYear;
-    const nextM = viewMonth === 11 ? 0 : viewMonth + 1;
-    setViewYear(nextY);
-    setViewMonth(nextM);
+  function prevWindow() {
+    setWindowAnchorDate((prev) => addDaysYMD(prev, -7));
+  }
+
+  function nextWindow() {
+    setWindowAnchorDate((prev) => addDaysYMD(prev, 7));
   }
 
   function goToday() {
-    const parsed = parseYMD(todayStr);
-    setViewYear(parsed.getFullYear());
-    setViewMonth(parsed.getMonth());
+    setWindowAnchorDate(todayStr);
     setSelectedDate(todayStr);
   }
 
@@ -175,7 +187,6 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
           wash_date: targetDate,
           meal_type: mealType,
         });
-        setShowOtherByMeal((prev) => ({ ...prev, [mealType]: false }));
         await loadData();
         showToast({
           message: t.dishToastLogged(user.name, targetDate, mealName),
@@ -221,189 +232,22 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
     }
   }
 
-  function renderMealCard(status: DishMealStatus) {
-    const isLunch = status.meal_type === "lunch";
-    const mealName = isLunch ? t.lunch : t.dinner;
-    const mealUsers = isLunch ? lunchUsers : dinnerUsers;
-    const targetDate = overview?.today ?? todayStr;
-
-    const headerBg = isLunch
-      ? "from-[#22201a] to-[#171b22] border-amber-700/30"
-      : "from-[#181e2c] to-[#171b22] border-indigo-700/30";
-    const iconColor = isLunch ? "text-amber-300" : "text-indigo-300";
-    const heroBoxStyle = isLunch
-      ? "bg-amber-950/25 border-amber-700/35"
-      : "bg-indigo-950/30 border-indigo-700/35";
-    const heroLabelColor = isLunch ? "text-amber-300/90" : "text-indigo-300/90";
-
-    const todayLog = status.today_log;
-    const primaryUserId = todayLog?.user.id ?? status.next_dishwasher?.user.id ?? null;
-    const otherUsers = primaryUserId
-      ? mealUsers.filter((u) => u.id !== primaryUserId)
-      : mealUsers;
-    const showOthers = showOtherByMeal[status.meal_type];
-
-    return (
-      <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] overflow-hidden flex flex-col">
-        {/* Calm Dark Header + Hero + Primary 1-Tap Action */}
-        <div className={`bg-gradient-to-br ${headerBg} border-b p-4 sm:p-5 space-y-4`}>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {isLunch ? (
-                <Sun className={`w-5 h-5 ${iconColor}`} />
-              ) : (
-                <Moon className={`w-5 h-5 ${iconColor}`} />
-              )}
-              <h2 className="text-lg font-bold text-slate-100">
-                {isLunch ? t.lunchDishes : t.dinnerDishes}
-              </h2>
-            </div>
-            {todayLog && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 rounded-full px-2.5 py-0.5">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                {t.washedTodayTitle}
-              </span>
-            )}
-          </div>
-
-          {todayLog ? (
-            <div className="rounded-xl bg-emerald-950/40 border border-emerald-700/60 p-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className="w-12 h-12 rounded-full text-white font-bold text-lg flex items-center justify-center ring-2 ring-emerald-400/50 shrink-0"
-                    style={{ backgroundColor: todayLog.user.avatar_color }}
-                  >
-                    {todayLog.user.name.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-emerald-400">{t.washedTodayTitle}</p>
-                    <p className="text-xl font-extrabold text-white truncate">
-                      {todayLog.user.name}
-                    </p>
-                  </div>
-                </div>
-                <CheckCircle2 className="w-7 h-7 text-emerald-400 shrink-0" />
-              </div>
-
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleUndoLog(todayLog.id, targetDate, mealName)}
-                className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl border border-amber-700/70 bg-amber-950/50 px-4 py-2.5 text-sm font-bold text-amber-300 hover:bg-amber-950/80 active:scale-[0.98] disabled:opacity-50 transition"
-              >
-                <RotateCcw className="w-4 h-4" />
-                {t.undoDishToday}
-              </button>
-            </div>
-          ) : status.next_dishwasher ? (
-            <div className={`rounded-xl border p-3.5 space-y-3 ${heroBoxStyle}`}>
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className="w-12 h-12 rounded-full text-white font-bold text-lg flex items-center justify-center ring-2 ring-white/20 shrink-0"
-                    style={{ backgroundColor: status.next_dishwasher.user.avatar_color }}
-                  >
-                    {status.next_dishwasher.user.name.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <p className={`text-xs font-semibold ${heroLabelColor}`}>{t.nextDishwasher}</p>
-                    <p className="text-xl font-extrabold text-white truncate">
-                      {status.next_dishwasher.user.name}
-                    </p>
-                  </div>
-                </div>
-                <Utensils className={`w-6 h-6 shrink-0 opacity-70 ${iconColor}`} />
-              </div>
-
-              {/* Primary 1-Tap Confirm Button Inside Hero Card */}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void handleLogForDate(
-                    status.next_dishwasher!.user,
-                    targetDate,
-                    status.meal_type,
-                    todayLog
-                  )
-                }
-                className="w-full min-h-[52px] px-4 py-3 rounded-xl bg-[#121a19] hover:bg-emerald-950/70 border-2 border-emerald-600/70 text-emerald-200 font-bold text-base active:scale-[0.98] disabled:opacity-50 transition flex items-center justify-center gap-2"
-              >
-                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                {t.markDishWinnerBtn(status.next_dishwasher.user.name)}
-              </button>
-            </div>
-          ) : (
-            <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3.5 text-sm text-slate-400">
-              {t.noActiveMembers(mealName)}
-            </div>
-          )}
-        </div>
-
-        {/* Collapsible "Someone else washed?" Toggle */}
-        {otherUsers.length > 0 && (
-          <div className="p-3.5 sm:p-4">
-            <button
-              type="button"
-              onClick={() =>
-                setShowOtherByMeal((prev) => ({
-                  ...prev,
-                  [status.meal_type]: !prev[status.meal_type],
-                }))
-              }
-              className="w-full py-2 px-3 rounded-xl border border-[#262d3a] bg-[#12161c] hover:bg-[#1a202a] text-xs font-semibold text-slate-400 flex items-center justify-between transition"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                {t.someoneElseWashed}
-              </span>
-              {showOthers ? (
-                <ChevronUp className="w-4 h-4" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
-            </button>
-
-            {showOthers && (
-              <div
-                className={`grid ${
-                  otherUsers.length === 1 ? "grid-cols-1" : "grid-cols-2"
-                } gap-2 mt-2.5`}
-              >
-                {otherUsers.map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void handleLogForDate(u, targetDate, status.meal_type, todayLog)
-                    }
-                    className="min-h-[48px] px-3 py-2 rounded-xl bg-[#12161c] hover:bg-emerald-950/50 border border-emerald-700/60 text-slate-100 active:scale-[0.97] disabled:opacity-50 transition flex items-center justify-between gap-2"
-                  >
-                    <span className="inline-flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: u.avatar_color }}
-                      />
-                      <span className="text-sm font-bold truncate">{u.name}</span>
-                    </span>
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  }
-
   const selectedDayLogs = logsByDate.get(selectedDate);
+  const isSelectedToday = selectedDate === todayStr;
+
+  const lunchNext = overview?.lunch.next_dishwasher ?? null;
+  const dinnerNext = overview?.dinner.next_dishwasher ?? null;
+
+  const lunchRowStyle = {
+    gridTemplateColumns: `repeat(${Math.max(lunchUsers.length, 1)}, minmax(0, 1fr))`,
+  };
+  const dinnerRowStyle = {
+    gridTemplateColumns: `repeat(${Math.max(dinnerUsers.length, 1)}, minmax(0, 1fr))`,
+  };
 
   return (
-    <div className="space-y-4 sm:space-y-6">
-      {/* Confirmation Toast (Floating Overlay Layer) */}
+    <div className="space-y-3 sm:space-y-4">
+      {/* Action Confirmation Toast (Floating Overlay Layer) */}
       {toast && (
         <div className="fixed top-3 sm:top-[72px] inset-x-0 z-40 px-3 sm:px-4 pointer-events-none">
           <div className="max-w-lg mx-auto pointer-events-auto rounded-2xl bg-emerald-950/95 backdrop-blur border border-emerald-500/60 px-4 py-3 flex items-center justify-between gap-3 text-sm text-emerald-100 shadow-2xl">
@@ -417,7 +261,11 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
                   type="button"
                   disabled={busy}
                   onClick={() =>
-                    void handleUndoLog(toast.undoLogId!, toast.undoMeta!.date, toast.undoMeta!.meal)
+                    void handleUndoLog(
+                      toast.undoLogId!,
+                      toast.undoMeta!.date,
+                      toast.undoMeta!.meal
+                    )
                   }
                   className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 border border-amber-400/50 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/30 active:scale-95 transition"
                 >
@@ -444,222 +292,365 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
         </div>
       )}
 
-      {/* Separate Lunch & Dinner Cards */}
-      {overview ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-          {renderMealCard(overview.lunch)}
-          {renderMealCard(overview.dinner)}
-        </div>
-      ) : (
-        <div className="text-center py-10 text-sm text-slate-500">
-          {loading ? t.loadingDishes : t.noDataAvailable}
-        </div>
-      )}
-
-      {/* Phone-Friendly Monthly Dishwashing Calendar (with inline edit per date) */}
-      <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] px-2 py-3.5 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2 flex-wrap px-1 sm:px-0">
-          <div className="flex items-center gap-2">
-            <CalendarIcon className="w-5 h-5 text-blue-400" />
-            <h3 className="text-base sm:text-lg font-bold text-slate-100">
-              {t.dishCalendarTitle} · {monthLabel}
-            </h3>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={prevMonth}
-              className="p-2.5 sm:p-2 rounded-xl border border-[#2b3344] bg-[#1a1f28] hover:bg-[#232a36] active:scale-95 text-slate-300 transition"
-              aria-label={t.prevMonth}
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={goToday}
-              className="px-3.5 py-2 sm:py-1.5 rounded-xl border border-[#2b3344] bg-[#1a1f28] hover:bg-[#232a36] active:scale-95 text-xs font-semibold text-slate-200 transition"
-            >
-              {t.today}
-            </button>
-            <button
-              type="button"
-              onClick={nextMonth}
-              className="p-2.5 sm:p-2 rounded-xl border border-[#2b3344] bg-[#1a1f28] hover:bg-[#232a36] active:scale-95 text-slate-300 transition"
-              aria-label={t.nextMonth}
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Compact Legend */}
-        <div className="flex items-center gap-4 text-[11px] text-slate-400 px-1 sm:px-0">
-          <span className="inline-flex items-center gap-1.5">
-            <Sun className="w-3.5 h-3.5 text-amber-300" />
-            {t.lunchShort} = {t.lunch}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Moon className="w-3.5 h-3.5 text-indigo-300" />
-            {t.dinnerShort} = {t.dinner}
-          </span>
-        </div>
-
-        {/* Weekday Headers */}
-        <div className="grid grid-cols-7 gap-0.5 sm:gap-1.5">
-          {calendarWeekdays.map((wd) => (
-            <div
-              key={wd}
-              className="text-center text-xs font-semibold text-slate-500 uppercase py-1"
-            >
-              {wd}
-            </div>
-          ))}
-        </div>
-
-        {/* Calendar Grid */}
-        <div className="grid grid-cols-7 gap-0.5 sm:gap-1.5">
-          {Array.from({ length: firstWeekday }).map((_, i) => (
-            <div
-              key={`empty-${i}`}
-              className="min-h-[68px] sm:min-h-[92px] rounded-lg sm:rounded-xl bg-[#12151b]/60"
-            />
-          ))}
-          {Array.from({ length: daysInMonth }).map((_, idx) => {
-            const dayNum = idx + 1;
-            const dateStr = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(
-              dayNum
-            ).padStart(2, "0")}`;
-            const dayLogs = logsByDate.get(dateStr);
-            const isSelected = dateStr === selectedDate;
-            const isToday = dateStr === todayStr;
-
-            return (
-              <button
-                key={dateStr}
-                type="button"
-                onClick={() => setSelectedDate(dateStr)}
-                className={`min-h-[68px] sm:min-h-[92px] p-1 sm:p-2 rounded-lg sm:rounded-xl border text-left flex flex-col justify-between gap-1 transition active:scale-[0.97] ${
-                  isSelected
-                    ? "border-slate-200 ring-2 ring-slate-200/25 bg-[#1b2230]"
-                    : "border-[#252c38] hover:border-[#364154] bg-[#13171d]"
-                }`}
-              >
-                <span
-                  className={`text-[11px] sm:text-xs font-bold w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center ${
-                    isToday ? "bg-slate-100 text-slate-950" : "text-slate-300"
-                  }`}
-                >
-                  {dayNum}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-5">
+        {/* Selected Day Actions (Bottom on mobile, Right column on desktop) */}
+        <div className="order-2 lg:order-2 space-y-3">
+          <div className="bg-[#161a21] rounded-2xl border border-[#262d3a] p-4 sm:p-5 space-y-4">
+            {/* Compact Selected Date Header */}
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-base sm:text-lg font-extrabold text-slate-100 tracking-tight truncate">
+                {selectedDate}{" "}
+                <span className="text-sm font-semibold text-slate-400">
+                  ({weekdays[parseYMD(selectedDate).getDay()]})
                 </span>
+              </p>
+              {!isSelectedToday ? (
+                <button
+                  type="button"
+                  onClick={goToday}
+                  className="px-2.5 py-1 rounded-lg bg-blue-950/60 hover:bg-blue-900/60 border border-blue-500/40 text-xs font-semibold text-blue-300 active:scale-95 transition shrink-0"
+                >
+                  {t.today}
+                </button>
+              ) : (
+                <span className="px-2.5 py-1 rounded-lg bg-amber-950/40 border border-amber-500/30 text-xs font-semibold text-amber-300 shrink-0">
+                  {t.today}
+                </span>
+              )}
+            </div>
 
-                {(dayLogs?.lunch || dayLogs?.dinner) && (
-                  <div className="w-full space-y-0.5">
-                    {dayLogs.lunch && (
-                      <div
-                        className="w-full rounded px-1 py-0.5 border-l-[3px] bg-amber-950/50 text-[9px] sm:text-[10.5px] leading-[1.15] font-semibold text-amber-100 break-all sm:break-words"
-                        style={{ borderLeftColor: dayLogs.lunch.user.avatar_color }}
-                      >
-                        <span className="text-amber-300 mr-0.5">{t.lunchShort}</span>
-                        {dayLogs.lunch.user.name}
-                      </div>
-                    )}
-                    {dayLogs.dinner && (
-                      <div
-                        className="w-full rounded px-1 py-0.5 border-l-[3px] bg-indigo-950/60 text-[9px] sm:text-[10.5px] leading-[1.15] font-semibold text-indigo-100 break-all sm:break-words"
-                        style={{ borderLeftColor: dayLogs.dinner.user.avatar_color }}
-                      >
-                        <span className="text-indigo-300 mr-0.5">{t.dinnerShort}</span>
-                        {dayLogs.dinner.user.name}
-                      </div>
+            {users.length === 0 ? (
+              <div className="rounded-xl bg-[#12161c] border border-[#262d3a] p-4 text-center space-y-3">
+                <p className="text-sm text-slate-400">{t.noUsersHint}</p>
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-500"
+                >
+                  {t.goToSettings}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {/* Lunch Section: warm amber theme */}
+                <div className="rounded-xl bg-amber-950/45 border border-amber-500/45 border-l-4 border-l-amber-400 p-2.5">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs font-extrabold text-amber-200">
+                      <Sun className="w-3.5 h-3.5 text-amber-300" />
+                      {t.lunchDishes}
+                    </span>
+                    {isSelectedToday && !selectedDayLogs?.lunch && lunchNext && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-[11px] font-bold text-amber-200 truncate">
+                        <Utensils className="w-3 h-3 text-amber-300 shrink-0" />
+                        {t.dishNextTurn(lunchNext.user.name)}
+                      </span>
                     )}
                   </div>
-                )}
-              </button>
-            );
-          })}
+
+                  {lunchUsers.length === 0 ? (
+                    <p className="text-xs text-slate-400 px-1 py-1">
+                      {t.noActiveMembers(t.lunch)}
+                    </p>
+                  ) : (
+                    <div className="grid gap-1.5" style={lunchRowStyle}>
+                      {lunchUsers.map((u) => {
+                        const isWashed = selectedDayLogs?.lunch?.user.id === u.id;
+                        const isNextUp =
+                          isSelectedToday &&
+                          !selectedDayLogs?.lunch &&
+                          lunchNext?.user.id === u.id;
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleLogForDate(
+                                u,
+                                selectedDate,
+                                "lunch",
+                                selectedDayLogs?.lunch
+                              )
+                            }
+                            style={
+                              isWashed
+                                ? undefined
+                                : { borderBottomColor: u.avatar_color }
+                            }
+                            className={`relative min-h-[48px] px-1 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
+                              isWashed
+                                ? "bg-emerald-500 border-emerald-200 text-white shadow-md shadow-emerald-950/70"
+                                : isNextUp
+                                  ? "bg-amber-500/25 hover:bg-amber-500/35 border-amber-300 border-b-[3px] ring-1 ring-amber-400/50 text-amber-50 shadow-sm shadow-amber-950/60"
+                                  : "bg-[#261f16] hover:bg-[#33291c] border-amber-500/40 border-b-[3px] text-amber-50"
+                            }`}
+                          >
+                            {isWashed && (
+                              <CheckCircle2 className="absolute top-1 right-1 w-3 h-3 text-white" />
+                            )}
+                            {isNextUp && (
+                              <Utensils className="absolute top-1 right-1 w-3 h-3 text-amber-300" />
+                            )}
+                            <AutoFitText
+                              text={u.name}
+                              maxPx={15}
+                              minPx={8}
+                              className="font-bold leading-tight text-center"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Dinner Section: cool indigo theme */}
+                <div className="rounded-xl bg-indigo-950/50 border border-indigo-500/45 border-l-4 border-l-indigo-400 p-2.5">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/50 text-xs font-extrabold text-indigo-200">
+                      <Moon className="w-3.5 h-3.5 text-indigo-300" />
+                      {t.dinnerDishes}
+                    </span>
+                    {isSelectedToday && !selectedDayLogs?.dinner && dinnerNext && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-400/15 border border-indigo-400/40 text-[11px] font-bold text-indigo-200 truncate">
+                        <Utensils className="w-3 h-3 text-indigo-300 shrink-0" />
+                        {t.dishNextTurn(dinnerNext.user.name)}
+                      </span>
+                    )}
+                  </div>
+
+                  {dinnerUsers.length === 0 ? (
+                    <p className="text-xs text-slate-400 px-1 py-1">
+                      {t.noActiveMembers(t.dinner)}
+                    </p>
+                  ) : (
+                    <div className="grid gap-1.5" style={dinnerRowStyle}>
+                      {dinnerUsers.map((u) => {
+                        const isWashed = selectedDayLogs?.dinner?.user.id === u.id;
+                        const isNextUp =
+                          isSelectedToday &&
+                          !selectedDayLogs?.dinner &&
+                          dinnerNext?.user.id === u.id;
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleLogForDate(
+                                u,
+                                selectedDate,
+                                "dinner",
+                                selectedDayLogs?.dinner
+                              )
+                            }
+                            style={
+                              isWashed
+                                ? undefined
+                                : { borderBottomColor: u.avatar_color }
+                            }
+                            className={`relative min-h-[48px] px-1 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
+                              isWashed
+                                ? "bg-emerald-500 border-emerald-200 text-white shadow-md shadow-emerald-950/70"
+                                : isNextUp
+                                  ? "bg-indigo-500/25 hover:bg-indigo-500/35 border-indigo-300 border-b-[3px] ring-1 ring-indigo-400/50 text-indigo-50 shadow-sm shadow-indigo-950/60"
+                                  : "bg-[#161a2b] hover:bg-[#1e243b] border-indigo-500/40 border-b-[3px] text-indigo-50"
+                            }`}
+                          >
+                            {isWashed && (
+                              <CheckCircle2 className="absolute top-1 right-1 w-3 h-3 text-white" />
+                            )}
+                            {isNextUp && (
+                              <Utensils className="absolute top-1 right-1 w-3 h-3 text-indigo-300" />
+                            )}
+                            <AutoFitText
+                              text={u.name}
+                              maxPx={15}
+                              minPx={8}
+                              className="font-bold leading-tight text-center"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Selected Date Inline Editor (1-Tap Add / Switch / Deselect for Lunch & Dinner) */}
-        <div className="rounded-xl bg-[#12161c] border border-[#252c38] p-3.5 mx-1 sm:mx-0 space-y-3">
-          <p className="text-xs font-bold text-slate-200 tabular-nums">{selectedDate}</p>
-
-          {/* Lunch row */}
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-              <Sun className="w-3.5 h-3.5" />
-              <span>{t.lunch}</span>
-            </div>
-            {lunchUsers.length === 0 ? (
-              <p className="text-xs text-slate-500">{t.noParticipants}</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {lunchUsers.map((u) => {
-                  const active = selectedDayLogs?.lunch?.user.id === u.id;
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void handleLogForDate(u, selectedDate, "lunch", selectedDayLogs?.lunch)
-                      }
-                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition active:scale-95 inline-flex items-center gap-1.5 disabled:opacity-50 ${
-                        active
-                          ? "bg-emerald-950/80 border-emerald-500 text-emerald-100"
-                          : "bg-[#161a21] border-[#262d3a] text-slate-300 hover:border-[#364154]"
-                      }`}
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: u.avatar_color }}
-                      />
-                      <span>{u.name}</span>
-                      {active && <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[3]" />}
-                    </button>
-                  );
-                })}
+        {/* Rolling 3-Week Calendar (Previous 2 Weeks + This Week; Top on mobile, Left 2 columns on desktop) */}
+        <div className="order-1 lg:order-1 lg:col-span-2 bg-[#161a21] rounded-2xl border border-[#262d3a] px-2 py-2.5 sm:p-4">
+          <div className="flex items-center justify-between gap-2 mb-1.5 px-0.5 sm:px-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <CalendarIcon className="w-4 h-4 sm:w-5 sm:h-5 text-blue-400 shrink-0" />
+              <h2 className="text-sm sm:text-base font-bold text-slate-100 truncate">
+                {rangeLabel}
+              </h2>
+              <div className="hidden sm:flex items-center gap-3 text-[11px] text-slate-400 ml-2">
+                <span className="inline-flex items-center gap-1">
+                  <Sun className="w-3 h-3 text-amber-300" />
+                  {t.lunchShort}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Moon className="w-3 h-3 text-indigo-300" />
+                  {t.dinnerShort}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-3 h-2 rounded-sm bg-blue-500 inline-block shadow-sm" />
+                  <CheckCircle2 className="w-3 h-3 text-emerald-400 -ml-0.5" />
+                  {t.washed}
+                </span>
               </div>
-            )}
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={prevWindow}
+                className="p-1.5 rounded-lg border border-[#2b3344] bg-[#1a1f28] hover:bg-[#232a36] active:scale-95 text-slate-300 transition"
+                aria-label={t.prevMonth}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={goToday}
+                className="px-2.5 py-1 rounded-lg border border-[#2b3344] bg-[#1a1f28] hover:bg-[#232a36] active:scale-95 text-xs font-semibold text-slate-200 transition"
+              >
+                {t.today}
+              </button>
+              <button
+                type="button"
+                onClick={nextWindow}
+                className="p-1.5 rounded-lg border border-[#2b3344] bg-[#1a1f28] hover:bg-[#232a36] active:scale-95 text-slate-300 transition"
+                aria-label={t.nextMonth}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
-          {/* Dinner row */}
-          <div className="space-y-1.5 pt-2 border-t border-[#1e2430]">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
-              <Moon className="w-3.5 h-3.5" />
-              <span>{t.dinner}</span>
-            </div>
-            {dinnerUsers.length === 0 ? (
-              <p className="text-xs text-slate-500">{t.noParticipants}</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {dinnerUsers.map((u) => {
-                  const active = selectedDayLogs?.dinner?.user.id === u.id;
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void handleLogForDate(u, selectedDate, "dinner", selectedDayLogs?.dinner)
-                      }
-                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition active:scale-95 inline-flex items-center gap-1.5 disabled:opacity-50 ${
-                        active
-                          ? "bg-emerald-950/80 border-emerald-500 text-emerald-100"
-                          : "bg-[#161a21] border-[#262d3a] text-slate-300 hover:border-[#364154]"
+          {/* Compact Color Legend (mobile only; desktop shows inline in header) */}
+          <div className="flex sm:hidden items-center gap-3 text-[10px] text-slate-400 mb-1.5 px-0.5">
+            <span className="inline-flex items-center gap-1">
+              <Sun className="w-2.5 h-2.5 text-amber-300" />
+              {t.lunchShort}={t.lunch}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Moon className="w-2.5 h-2.5 text-indigo-300" />
+              {t.dinnerShort}={t.dinner}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-3 h-2 rounded-sm bg-blue-500 inline-block shadow-sm" />
+              {t.washed}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-7 gap-0.5 sm:gap-1 mb-0.5">
+            {calendarWeekdays.map((wd) => (
+              <div
+                key={wd}
+                className="text-center text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase py-0.5"
+              >
+                {wd}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-0.5 sm:gap-1">
+            {windowDates.map((dateStr, idx) => {
+              const parsed = parseYMD(dateStr);
+              const dayNum = parsed.getDate();
+              const showMonthPrefix = dayNum === 1 || idx === 0;
+              const dayLabel = showMonthPrefix
+                ? `${parsed.getMonth() + 1}/${dayNum}`
+                : String(dayNum);
+              const dayLogs = logsByDate.get(dateStr);
+              const isSelected = dateStr === selectedDate;
+              const isToday = dateStr === todayStr;
+              const isPast = dateStr < todayStr;
+              const hasAnyLog = Boolean(dayLogs?.lunch || dayLogs?.dinner);
+              const isAllActiveMealsDone =
+                (lunchUsers.length > 0 || dinnerUsers.length > 0) &&
+                (lunchUsers.length === 0 || Boolean(dayLogs?.lunch)) &&
+                (dinnerUsers.length === 0 || Boolean(dayLogs?.dinner));
+
+              return (
+                <button
+                  key={dateStr}
+                  type="button"
+                  onClick={() => selectDateAndSyncWindow(dateStr)}
+                  className={`min-h-[42px] sm:min-h-[64px] p-0.5 sm:p-1.5 rounded-md sm:rounded-lg border text-left flex flex-col justify-start gap-0.5 transition active:scale-[0.97] ${
+                    isSelected
+                      ? "border-slate-100 ring-2 ring-slate-100/30 bg-[#1b2230]"
+                      : isToday
+                        ? "border-amber-400/80 ring-1 ring-amber-400/30 bg-amber-950/20 hover:border-amber-300"
+                        : isPast
+                          ? hasAnyLog
+                            ? "border-emerald-900/40 bg-[#101419] opacity-55 hover:opacity-80"
+                            : "border-[#1c212b] bg-[#101318] opacity-50 hover:opacity-75"
+                          : hasAnyLog
+                            ? "border-emerald-800/60 bg-emerald-950/25 hover:border-emerald-600/70"
+                            : "border-[#252c38] hover:border-[#364154] bg-[#13171d]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <span
+                      className={`text-[10px] sm:text-xs font-bold h-4 sm:h-5 rounded-full flex items-center justify-center leading-none ${
+                        showMonthPrefix ? "px-1" : "w-4 sm:w-5"
+                      } ${
+                        isToday
+                          ? "bg-amber-400 text-slate-950 font-extrabold shadow-sm shadow-amber-500/40"
+                          : isPast
+                            ? "text-slate-500"
+                            : showMonthPrefix
+                              ? "text-blue-300"
+                              : "text-slate-200"
                       }`}
                     >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: u.avatar_color }}
-                      />
-                      <span>{u.name}</span>
-                      {active && <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[3]" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                      {dayLabel}
+                    </span>
+                    {isAllActiveMealsDone && (
+                      <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400 shrink-0" />
+                    )}
+                  </div>
+
+                  {hasAnyLog && (
+                    <div className="w-full space-y-0.5">
+                      {dayLogs?.lunch && (
+                        <div
+                          className="w-full rounded px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] font-bold text-white shadow-sm break-all sm:break-words"
+                          style={{ backgroundColor: dayLogs.lunch.user.avatar_color }}
+                        >
+                          <span className="inline-block rounded bg-amber-950/65 text-amber-200 px-0.5 mr-0.5 text-[8.5px] sm:text-[9.5px] font-extrabold">
+                            {t.lunchShort}
+                          </span>
+                          {dayLogs.lunch.user.name}
+                        </div>
+                      )}
+
+                      {dayLogs?.dinner && (
+                        <div
+                          className="w-full rounded px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] font-bold text-white shadow-sm break-all sm:break-words"
+                          style={{ backgroundColor: dayLogs.dinner.user.avatar_color }}
+                        >
+                          <span className="inline-block rounded bg-indigo-950/65 text-indigo-200 px-0.5 mr-0.5 text-[8.5px] sm:text-[9.5px] font-extrabold">
+                            {t.dinnerShort}
+                          </span>
+                          {dayLogs.dinner.user.name}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
           </div>
+
+          {loading && (
+            <p className="text-xs text-slate-500 mt-3 text-center">{t.refreshingCalendar}</p>
+          )}
         </div>
       </div>
 
@@ -776,6 +767,7 @@ export function DishesView({ users, serverToday, debugMode }: DishesViewProps) {
           </div>
         </div>
       )}
+
       {/* Past Record Delete Warning Modal */}
       {pendingDeletePastLog && (
         <ConfirmModal
