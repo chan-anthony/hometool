@@ -83,7 +83,7 @@ class User(Base):
                     for item in parsed:
                         if not isinstance(item, dict):
                             continue
-                        day_offset = int(item.get("day_offset", 1))
+                        day_offset = int(item.get("day_offset", 2))
                         time_str = str(item.get("time", "18:00"))
                         key = (day_offset, time_str)
                         if key not in seen:

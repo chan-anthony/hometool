@@ -357,7 +357,7 @@ export function LaundryView({
     <div className="space-y-3 sm:space-y-4">
       {/* Action Confirmation Toast (Floating Overlay Layer) */}
       {toast && (
-        <div className="fixed top-[72px] inset-x-0 z-40 px-3 sm:px-4 pointer-events-none">
+        <div className="fixed top-3 sm:top-[72px] inset-x-0 z-40 px-3 sm:px-4 pointer-events-none">
           <div className="max-w-lg mx-auto pointer-events-auto rounded-2xl bg-emerald-950/95 backdrop-blur border border-emerald-500/60 px-4 py-3 flex items-center justify-between gap-3 text-sm text-emerald-100 shadow-2xl">
             <div className="flex items-center gap-2 min-w-0">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />

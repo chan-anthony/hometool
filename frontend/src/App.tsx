@@ -108,8 +108,8 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[#14171c] text-slate-100 pb-24 sm:pb-10">
-      {/* Top Header */}
-      <header className="sticky top-0 z-20 bg-[#12151a]/95 backdrop-blur border-b border-[#252b36]">
+      {/* Top Header (desktop only; mobile uses bottom nav to save vertical space) */}
+      <header className="hidden sm:block sticky top-0 z-20 bg-[#12151a]/95 backdrop-blur border-b border-[#252b36]">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-blue-900/40">

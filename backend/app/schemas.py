@@ -24,7 +24,7 @@ class NotifyReminderSlot(BaseModel):
 
 
 class CollectReminderSlot(BaseModel):
-    day_offset: int = Field(default=1, ge=0, le=7)  # 0 = same day, 1 = next day, 2 = 2 days after, etc.
+    day_offset: int = Field(default=2, ge=0, le=7)  # 0 = same day, 1 = next day, 2 = 2 days after, etc.
     time: str = Field(default="18:00")
 
     @field_validator("time")

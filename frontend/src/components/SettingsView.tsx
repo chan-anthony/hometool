@@ -165,7 +165,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     time: "19:00",
   });
   const [newCollectCustom, setNewCollectCustom] = useState<CustomReminderInput>({
-    day_offset: 1,
+    day_offset: 2,
     time: "18:00",
   });
   const [newLunch, setNewLunch] = useState(true);
@@ -312,7 +312,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
       setNewBookingRepeatDays(null);
       setNewNotifyWhenNext(false);
       setNewCustom({ day_offset: 0, time: "19:00" });
-      setNewCollectCustom({ day_offset: 1, time: "18:00" });
+      setNewCollectCustom({ day_offset: 2, time: "18:00" });
       setCustomOptionsByScope((prev) => {
         const next = { ...prev };
         delete next["wash-new"];
@@ -952,7 +952,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
             const d = drafts[u.id];
             if (!d) return null;
             const customVal = customInputs[u.id] ?? { day_offset: 0, time: "19:00" };
-            const customCollectVal = customCollectInputs[u.id] ?? { day_offset: 1, time: "18:00" };
+            const customCollectVal = customCollectInputs[u.id] ?? { day_offset: 2, time: "18:00" };
             const isExpanded = expandedUserId === u.id;
             const dirty = isDraftDirty(u, d);
             const showColors = colorPickerUserId === u.id;
