@@ -15,6 +15,7 @@ import { api } from "../api/client";
 import { useI18n } from "../i18n";
 import type { LaundryCalendarResponse, LaundryDay, User } from "../types";
 import { addDaysYMD, parseYMD } from "../utils/date";
+import { AutoFitText } from "./AutoFitText";
 import { ConfirmModal } from "./ConfirmModal";
 
 interface LaundryViewProps {
@@ -27,20 +28,6 @@ interface LaundryViewProps {
 interface ToastState {
   message: string;
   undoRequestId?: number;
-}
-
-function getUserBtnFontClass(name: string, totalUsers: number): string {
-  const len = name.length;
-  if (totalUsers <= 2) {
-    return len <= 6 ? "text-base sm:text-lg" : "text-sm sm:text-base";
-  }
-  if (totalUsers === 3) {
-    return len <= 5 ? "text-base" : len <= 8 ? "text-sm" : "text-xs";
-  }
-  if (len <= 4) return "text-base";
-  if (len <= 6) return "text-sm sm:text-base";
-  if (len <= 8) return "text-[13px] sm:text-sm";
-  return "text-[11px] sm:text-xs";
 }
 
 function findEarliestBookableDate(days: LaundryDay[], todayStr: string): string {
@@ -445,7 +432,6 @@ export function LaundryView({
                   <div className="grid gap-1.5" style={userRowStyle}>
                     {users.map((u) => {
                       const isRequested = candidateByUserId.has(u.id);
-                      const fontClass = getUserBtnFontClass(u.name, users.length);
                       return (
                         <button
                           key={u.id}
@@ -457,7 +443,7 @@ export function LaundryView({
                               ? undefined
                               : { borderBottomColor: u.avatar_color }
                           }
-                          className={`relative min-h-[48px] px-1.5 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
+                          className={`relative min-h-[48px] px-1 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
                             isRequested
                               ? "bg-amber-400 border-amber-200 text-slate-950 shadow-md shadow-amber-950/70"
                               : "bg-[#261f16] hover:bg-[#33291c] border-amber-500/40 border-b-[3px] text-amber-50"
@@ -466,9 +452,12 @@ export function LaundryView({
                           {isRequested && (
                             <Check className="absolute top-1 right-1 w-3 h-3 stroke-[3] text-slate-950" />
                           )}
-                          <span className={`${fontClass} font-bold leading-tight truncate w-full`}>
-                            {u.name}
-                          </span>
+                          <AutoFitText
+                            text={u.name}
+                            maxPx={15}
+                            minPx={8}
+                            className="font-bold leading-tight text-center"
+                          />
                         </button>
                       );
                     })}
@@ -486,7 +475,6 @@ export function LaundryView({
                   <div className="grid gap-1.5" style={userRowStyle}>
                     {users.map((u) => {
                       const isUserWashed = washedUserId === u.id;
-                      const fontClass = getUserBtnFontClass(u.name, users.length);
                       return (
                         <button
                           key={u.id}
@@ -498,7 +486,7 @@ export function LaundryView({
                               ? undefined
                               : { borderBottomColor: u.avatar_color }
                           }
-                          className={`relative min-h-[48px] px-1.5 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
+                          className={`relative min-h-[48px] px-1 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
                             isUserWashed
                               ? "bg-emerald-500 border-emerald-200 text-white shadow-md shadow-emerald-950/70"
                               : "bg-[#11241e] hover:bg-[#17332a] border-emerald-500/40 border-b-[3px] text-emerald-50"
@@ -507,9 +495,12 @@ export function LaundryView({
                           {isUserWashed && (
                             <CheckCircle2 className="absolute top-1 right-1 w-3 h-3 text-white" />
                           )}
-                          <span className={`${fontClass} font-bold leading-tight truncate w-full`}>
-                            {u.name}
-                          </span>
+                          <AutoFitText
+                            text={u.name}
+                            maxPx={15}
+                            minPx={8}
+                            className="font-bold leading-tight text-center"
+                          />
                         </button>
                       );
                     })}
