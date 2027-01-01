@@ -27,6 +27,7 @@ class BackupUser(BaseModel):
     booking_reminder_repeat_days: Optional[int] = None
     booking_reminder_time: str = "00:00"
     notify_when_next_to_book: bool = False
+    notify_when_next_to_book_repeat_daily: bool = False
     include_in_laundry_next_ranking: bool = True
     in_lunch_rotation: bool = True
     in_dinner_rotation: bool = True
@@ -109,6 +110,7 @@ def export_backup(db: Session = Depends(get_db)) -> JSONResponse:
                 booking_reminder_repeat_days=u.booking_reminder_repeat_days,
                 booking_reminder_time=u.booking_reminder_time,
                 notify_when_next_to_book=u.notify_when_next_to_book,
+                notify_when_next_to_book_repeat_daily=u.notify_when_next_to_book_repeat_daily,
                 include_in_laundry_next_ranking=u.include_in_laundry_next_ranking,
                 in_lunch_rotation=u.in_lunch_rotation,
                 in_dinner_rotation=u.in_dinner_rotation,

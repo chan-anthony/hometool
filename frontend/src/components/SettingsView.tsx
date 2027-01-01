@@ -63,6 +63,7 @@ interface UserDraft {
   booking_reminder_days: number | null;
   booking_reminder_repeat_days: number | null;
   notify_when_next_to_book: boolean;
+  notify_when_next_to_book_repeat_daily: boolean;
   in_lunch_rotation: boolean;
   in_dinner_rotation: boolean;
 }
@@ -114,6 +115,7 @@ function isDraftDirty(user: User, draft: UserDraft): boolean {
     draft.booking_reminder_days !== (user.booking_reminder_days ?? null) ||
     draft.booking_reminder_repeat_days !== (user.booking_reminder_repeat_days ?? null) ||
     draft.notify_when_next_to_book !== Boolean(user.notify_when_next_to_book) ||
+    draft.notify_when_next_to_book_repeat_daily !== Boolean(user.notify_when_next_to_book_repeat_daily) ||
     draft.in_lunch_rotation !== user.in_lunch_rotation ||
     draft.in_dinner_rotation !== user.in_dinner_rotation ||
     draftKey !== origKey ||
@@ -161,6 +163,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
   const [newBookingDays, setNewBookingDays] = useState<number | null>(null);
   const [newBookingRepeatDays, setNewBookingRepeatDays] = useState<number | null>(null);
   const [newNotifyWhenNext, setNewNotifyWhenNext] = useState<boolean>(false);
+  const [newNotifyWhenNextRepeatDaily, setNewNotifyWhenNextRepeatDaily] = useState<boolean>(false);
   const [newCustom, setNewCustom] = useState<CustomReminderInput>({
     day_offset: 0,
     time: "19:00",
@@ -203,6 +206,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         booking_reminder_days: u.booking_reminder_days ?? null,
         booking_reminder_repeat_days: u.booking_reminder_repeat_days ?? null,
         notify_when_next_to_book: Boolean(u.notify_when_next_to_book),
+        notify_when_next_to_book_repeat_daily: Boolean(u.notify_when_next_to_book_repeat_daily),
         in_lunch_rotation: u.in_lunch_rotation,
         in_dinner_rotation: u.in_dinner_rotation,
       };
@@ -233,6 +237,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         booking_reminder_repeat_days: d.booking_reminder_repeat_days ?? 0,
         booking_reminder_time: "00:00",
         notify_when_next_to_book: d.notify_when_next_to_book,
+        notify_when_next_to_book_repeat_daily: d.notify_when_next_to_book_repeat_daily,
         in_lunch_rotation: d.in_lunch_rotation,
         in_dinner_rotation: d.in_dinner_rotation,
       });
@@ -318,6 +323,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         booking_reminder_repeat_days: newBookingRepeatDays ?? 0,
         booking_reminder_time: "00:00",
         notify_when_next_to_book: newNotifyWhenNext,
+        notify_when_next_to_book_repeat_daily: newNotifyWhenNextRepeatDaily,
         in_lunch_rotation: newLunch,
         in_dinner_rotation: newDinner,
       });
@@ -327,6 +333,7 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
       setNewBookingDays(null);
       setNewBookingRepeatDays(null);
       setNewNotifyWhenNext(false);
+      setNewNotifyWhenNextRepeatDaily(false);
       setNewCustom({ day_offset: 0, time: "19:00" });
       setNewCollectCustom({ day_offset: 2, time: "18:00" });
       setCustomOptionsByScope((prev) => {
@@ -692,9 +699,11 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     days: number | null,
     repeatDays: number | null,
     notifyWhenNext: boolean,
+    notifyWhenNextRepeatDaily: boolean,
     onChangeDays: (next: number | null) => void,
     onChangeRepeat: (next: number | null) => void,
-    onChangeNotifyWhenNext: (next: boolean) => void
+    onChangeNotifyWhenNext: (next: boolean) => void,
+    onChangeNotifyWhenNextRepeatDaily: (next: boolean) => void
   ) {
     const enabled = days !== null;
     const repeatOptions: { value: number | null; label: string }[] = [
@@ -803,29 +812,59 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
         </div>
 
         {/* Option 2: Next-Best-Candidate Opt-In */}
-        <div className="rounded-lg bg-[#12161c]/80 border border-amber-500/20 p-2.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-amber-100">
-            {t.notifyWhenNextLabel}
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={notifyWhenNext}
-            onClick={() => onChangeNotifyWhenNext(!notifyWhenNext)}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition ${
-              notifyWhenNext
-                ? "bg-amber-400 border-amber-200"
-                : "bg-[#1a202c] border-[#2d3545]"
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 rounded-full shadow-sm transition-transform ${
+        <div className="rounded-lg bg-[#12161c]/80 border border-amber-500/20 p-2.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-amber-100">
+              {t.notifyWhenNextLabel}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notifyWhenNext}
+              onClick={() => onChangeNotifyWhenNext(!notifyWhenNext)}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition ${
                 notifyWhenNext
-                  ? "translate-x-5 bg-slate-950"
-                  : "translate-x-1 bg-slate-400"
+                  ? "bg-amber-400 border-amber-200"
+                  : "bg-[#1a202c] border-[#2d3545]"
               }`}
-            />
-          </button>
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full shadow-sm transition-transform ${
+                  notifyWhenNext
+                    ? "translate-x-5 bg-slate-950"
+                    : "translate-x-1 bg-slate-400"
+                }`}
+              />
+            </button>
+          </div>
+
+          {notifyWhenNext && (
+            <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-amber-500/15">
+              <span className="text-xs font-semibold text-amber-200/80">
+                {t.bookingReminderRepeatLabel}
+              </span>
+              {[
+                { value: false, label: t.bookingReminderRepeatNone },
+                { value: true, label: t.bookingReminderRepeatDaily },
+              ].map((opt) => {
+                const active = notifyWhenNextRepeatDaily === opt.value;
+                return (
+                  <button
+                    key={String(opt.value)}
+                    type="button"
+                    onClick={() => onChangeNotifyWhenNextRepeatDaily(opt.value)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition active:scale-95 ${
+                      active
+                        ? "bg-amber-400 text-slate-950 border-amber-200 font-bold"
+                        : "bg-[#181d27] text-slate-300 border-[#2d3545] hover:border-amber-500/40"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -907,9 +946,11 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
               newBookingDays,
               newBookingRepeatDays,
               newNotifyWhenNext,
+              newNotifyWhenNextRepeatDaily,
               setNewBookingDays,
               setNewBookingRepeatDays,
-              setNewNotifyWhenNext
+              setNewNotifyWhenNext,
+              setNewNotifyWhenNextRepeatDaily
             )}
 
             {renderReminderPicker(
@@ -1121,9 +1162,12 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
                       d.booking_reminder_days,
                       d.booking_reminder_repeat_days,
                       d.notify_when_next_to_book,
+                      d.notify_when_next_to_book_repeat_daily,
                       (next) => updateDraft(u.id, { booking_reminder_days: next }),
                       (next) => updateDraft(u.id, { booking_reminder_repeat_days: next }),
-                      (next) => updateDraft(u.id, { notify_when_next_to_book: next })
+                      (next) => updateDraft(u.id, { notify_when_next_to_book: next }),
+                      (next) =>
+                        updateDraft(u.id, { notify_when_next_to_book_repeat_daily: next })
                     )}
 
                     {/* 3. Before / On Washing Day Reminder Picker */}

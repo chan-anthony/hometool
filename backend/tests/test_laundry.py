@@ -112,7 +112,16 @@ def test_laundry_notification_anchored_at_midnight_and_deduplicated(client, db_s
     assert len(sent_messages) == 1
 
     # If Alice washes on Dec 24, pending Dec 25 requests delay: Bob gets Dec 26, Alice gets Dec 28
-    client.post("/api/laundry/mark-washed", json={"user_id": alice["id"], "target_date": "2026-12-24"})
+    from datetime import date
+    from app.services.laundry import mark_laundry_washed
+
+    mark_laundry_washed(
+        db_session,
+        user_id=alice["id"],
+        target_date=date(2026, 12, 24),
+        notification_sender=lambda **_kwargs: (True, "http://ntfy/noop", "ok"),
+        today=date(2026, 12, 24),
+    )
     count = check_and_send_due_laundry_notifications(
         db_session,
         now_local=datetime(2026, 12, 26, 7, 0, tzinfo=tz),
@@ -723,6 +732,329 @@ def test_excluded_utility_user_does_not_block_next_candidate_notification(client
         == 1
     )
     assert sent_messages[0][0] == "family-alice"
+
+
+def test_next_candidate_notified_only_at_midnight_when_no_future_booking(client, db_session):
+    derek = client.post(
+        "/api/users",
+        json={
+            "name": "Derek",
+            "ntfy_topic": "family-derek",
+            "notify_when_next_to_book": True,
+            "notify_reminders": [],
+        },
+    ).json()
+    anthony = client.post(
+        "/api/users",
+        json={
+            "name": "Anthony",
+            "ntfy_topic": "family-anthony",
+            "notify_when_next_to_book": True,
+            "notify_reminders": [],
+        },
+    ).json()
+    home = client.post(
+        "/api/users",
+        json={
+            "name": "Home",
+            "ntfy_topic": "family-home",
+            "notify_when_next_to_book": False,
+            "notify_reminders": [],
+        },
+    ).json()
+
+    # Derek washed Dec 23, Anthony washed Dec 25, Home never washed
+    client.post("/api/laundry/mark-washed", json={"user_id": derek["id"], "target_date": "2026-12-23"})
+    client.post("/api/laundry/mark-washed", json={"user_id": anthony["id"], "target_date": "2026-12-25"})
+
+    # Home books Jan 1; no bookings after Jan 1
+    client.post("/api/laundry/requests", json={"user_id": home["id"], "target_date": "2027-01-01"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+
+    # On Dec 31 00:00, Jan 1 is a future booking (> today) -> must NOT notify
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2026, 12, 31, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+    # On Jan 1 00:00, no future booking exists after Jan 1 -> Derek gets notified for 1/3
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 1, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[0][0] == "family-derek"
+    assert "輪到你優先約洗衫啦" in sent_messages[0][1]
+    assert "1/3" in sent_messages[0][2]
+
+    # Mid-day on Jan 1 (e.g. after Home marks washed at 18:00) -> strictly 00:00 only, must NOT fire
+    client.post("/api/laundry/mark-washed", json={"user_id": home["id"], "target_date": "2027-01-01"})
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 1, 18, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+    assert len(sent_messages) == 1
+
+    # Derek books Jan 3 -> mid-day on Jan 3 must NOT fire; Jan 3 00:00 notifies Anthony for 1/5
+    client.post("/api/laundry/requests", json={"user_id": derek["id"], "target_date": "2027-01-03"})
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 3, 18, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 3, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[1][0] == "family-anthony"
+    assert "1/5" in sent_messages[1][2]
+
+
+def test_next_candidate_repeat_daily_notifies_again_next_midnight_when_unbooked(client, db_session):
+    derek = client.post(
+        "/api/users",
+        json={
+            "name": "Derek",
+            "ntfy_topic": "family-derek",
+            "notify_when_next_to_book": True,
+            "notify_when_next_to_book_repeat_daily": True,
+            "notify_reminders": [],
+        },
+    ).json()
+    assert derek["notify_when_next_to_book_repeat_daily"] is True
+
+    home = client.post(
+        "/api/users",
+        json={
+            "name": "Home",
+            "ntfy_topic": "family-home",
+            "notify_when_next_to_book": False,
+            "include_in_laundry_next_ranking": False,
+            "notify_reminders": [],
+        },
+    ).json()
+
+    client.post("/api/laundry/mark-washed", json={"user_id": derek["id"], "target_date": "2026-12-23"})
+    # Home books Jan 1, but never marks washed
+    client.post("/api/laundry/requests", json={"user_id": home["id"], "target_date": "2027-01-01"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+
+    # Jan 1 00:00 -> Derek notified with earliest open 1/3
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 1, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[0][0] == "family-derek"
+    assert "1/3" in sent_messages[0][2]
+
+    # Jan 1 00:02 -> deduplicated within the same day
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 1, 0, 2, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+    # Jan 2 00:00 -> Home didn't wash Jan 1, Derek still hasn't booked -> notifies Derek again for 1/2 (今天)
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 2, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[1][0] == "family-derek"
+    assert "1/2" in sent_messages[1][2]
+    assert "今天" in sent_messages[1][2]
+
+    # Once Derek books Jan 4, Jan 3 00:00 stops notifying
+    client.post("/api/laundry/requests", json={"user_id": derek["id"], "target_date": "2027-01-04"})
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 3, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+
+def test_next_candidate_escalates_broadcast_day_after_earliest_open_passes(client, db_session):
+    derek = client.post(
+        "/api/users",
+        json={
+            "name": "Derek",
+            "ntfy_topic": "family-derek",
+            "notify_when_next_to_book": True,
+            "notify_reminders": [],
+        },
+    ).json()
+    anthony = client.post(
+        "/api/users",
+        json={
+            "name": "Anthony",
+            "ntfy_topic": "family-anthony",
+            "notify_when_next_to_book": True,
+            "notify_reminders": [],
+        },
+    ).json()
+    janet = client.post(
+        "/api/users",
+        json={
+            "name": "Janet",
+            "ntfy_topic": "family-janet",
+            "notify_when_next_to_book": True,
+            "notify_when_next_to_book_repeat_daily": True,
+            "notify_reminders": [],
+        },
+    ).json()
+    home = client.post(
+        "/api/users",
+        json={
+            "name": "Home",
+            "ntfy_topic": "family-home",
+            "notify_when_next_to_book": False,
+            "include_in_laundry_next_ranking": False,
+            "notify_reminders": [],
+        },
+    ).json()
+
+    # Derek 12/23 (#1), Anthony 12/25 (#2), Janet 12/27 (#3); Home washes 1/1 -> earliest open 1/3
+    client.post("/api/laundry/mark-washed", json={"user_id": derek["id"], "target_date": "2026-12-23"})
+    client.post("/api/laundry/mark-washed", json={"user_id": anthony["id"], "target_date": "2026-12-25"})
+    client.post("/api/laundry/mark-washed", json={"user_id": janet["id"], "target_date": "2026-12-27"})
+    client.post("/api/laundry/mark-washed", json={"user_id": home["id"], "target_date": "2027-01-01"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+
+    # Jan 1 00:00 -> only #1 (Derek) is notified
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 1, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[0][0] == "family-derek"
+
+    # Jan 2 00:00 & Jan 3 00:00 -> grace period before 1/3 passes; no broadcast yet
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 2, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 3, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 0
+    )
+
+    # Jan 4 00:00 (day after 1/3 passed unbooked) -> broadcast to Anthony & Janet (Derek already notified once)
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 4, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 2
+    )
+    topics_day4 = [m[0] for m in sent_messages[1:]]
+    assert topics_day4 == ["family-anthony", "family-janet"]
+    assert all("未有人預約洗衫" in m[1] and "1/4" in m[2] for m in sent_messages[1:])
+
+    # Jan 5 00:00 -> only Janet (repeat_daily=True) gets nudged again; Anthony & Derek are deduplicated
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 5, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[-1][0] == "family-janet"
+
+
+def test_escalation_waits_grace_period_when_top_priority_opted_out(client, db_session):
+    derek = client.post(
+        "/api/users",
+        json={
+            "name": "Derek",
+            "ntfy_topic": "family-derek",
+            "notify_when_next_to_book": False,
+            "notify_reminders": [],
+        },
+    ).json()
+    anthony = client.post(
+        "/api/users",
+        json={
+            "name": "Anthony",
+            "ntfy_topic": "family-anthony",
+            "notify_when_next_to_book": True,
+            "notify_reminders": [],
+        },
+    ).json()
+    home = client.post(
+        "/api/users",
+        json={
+            "name": "Home",
+            "include_in_laundry_next_ranking": False,
+            "notify_reminders": [],
+        },
+    ).json()
+
+    client.post("/api/laundry/mark-washed", json={"user_id": derek["id"], "target_date": "2026-12-23"})
+    client.post("/api/laundry/mark-washed", json={"user_id": anthony["id"], "target_date": "2026-12-25"})
+    client.post("/api/laundry/mark-washed", json={"user_id": home["id"], "target_date": "2027-01-01"})
+
+    sent_messages = []
+
+    def fake_sender(topic: str, title: str, message: str, **_kwargs):
+        sent_messages.append((topic, title, message))
+        return True, f"http://ntfy/{topic}", "ok"
+
+    tz = ZoneInfo("Asia/Hong_Kong")
+
+    # Jan 1–3: Derek (#1) opted out -> waits grace period, does NOT immediately skip to Anthony
+    for day in (1, 2, 3):
+        assert (
+            check_and_send_due_laundry_notifications(
+                db_session, now_local=datetime(2027, 1, day, 0, 0, tzinfo=tz), sender=fake_sender
+            )
+            == 0
+        )
+
+    # Jan 4 00:00 (after 1/3 passed) -> escalates to Anthony
+    assert (
+        check_and_send_due_laundry_notifications(
+            db_session, now_local=datetime(2027, 1, 4, 0, 0, tzinfo=tz), sender=fake_sender
+        )
+        == 1
+    )
+    assert sent_messages[0][0] == "family-anthony"
 
 
 def test_collect_clothes_reminders_multiple_slots_dedup_and_unwash(client, db_session):

@@ -83,6 +83,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
         booking_reminder_repeat_days=booking_repeat_days,
         booking_reminder_time=payload.booking_reminder_time,
         notify_when_next_to_book=payload.notify_when_next_to_book,
+        notify_when_next_to_book_repeat_daily=payload.notify_when_next_to_book_repeat_daily,
         include_in_laundry_next_ranking=payload.include_in_laundry_next_ranking,
         in_lunch_rotation=payload.in_lunch_rotation,
         in_dinner_rotation=payload.in_dinner_rotation,
@@ -135,6 +136,8 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
         user.booking_reminder_time = payload.booking_reminder_time
     if payload.notify_when_next_to_book is not None:
         user.notify_when_next_to_book = payload.notify_when_next_to_book
+    if payload.notify_when_next_to_book_repeat_daily is not None:
+        user.notify_when_next_to_book_repeat_daily = payload.notify_when_next_to_book_repeat_daily
     if payload.include_in_laundry_next_ranking is not None:
         user.include_in_laundry_next_ranking = payload.include_in_laundry_next_ranking
 
