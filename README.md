@@ -43,8 +43,8 @@
 | Feature | What It Does |
 | :--- | :--- |
 | 👕 **Laundry** | 1-tap booking &amp; mark-washed calendar, fair priority rules, and automatic +1 rest-day rescheduling |
-| 🍽️ **Dishes** | Counts Lunch and Dinner separately, shows who washes today, and includes a monthly calendar |
-| 🔔 **Push Alerts** | Traditional Chinese `ntfy` alerts for wash-day reminders, reschedules, and opt-in booking nudges |
+| 🍽️ **Dishes** | Counts Lunch and Dinner separately, highlights who washes today, and includes a 1-tap calendar |
+| 🔔 **Push Alerts** | Traditional Chinese `ntfy` alerts for wash-day, collect-clothes, reschedule, and opt-in booking reminders |
 | 📱 **Made for Phones** | Dark theme, big 1-tap buttons, Traditional Chinese (default) or English, and PWA phone app support |
 | 🛠️ **Debug &amp; Backup** | Optional Debug Mode for priority explanations, member `ntfy` setup/testing, and JSON backup/restore |
 
@@ -55,20 +55,20 @@
 - **Fair Turn Rule**: If more than one person wants the same day, whoever waited the longest since their last wash goes first, with a confirmation popup when taking top priority.
 - **Auto Delay With 1 Rest Day**: Keeps at least 1 rest day (`+2 days`) between upcoming washes—later bookings shift forward automatically and send an `ntfy` notice with the new date.
 - **Smart Push Reminders (`ntfy`)**:
-  - **Wash-day reminders**: Defaults to **`07:00`** on wash day, plus optional day-before alerts and same-day follow-ups until marked washed.
-  - **Booking reminders** *(opt-in per member, off by default)*: Notify at `00:00` after **N idle days** without a wash/booking (with optional repeat), or when the schedule is open and you have **top wash priority**.
+  - **Wash-day reminders**: Configurable day-before alerts, wash-day reminders, and same-day follow-ups until marked washed.
+  - **Collect-clothes reminders**: Optional post-wash reminders to take down dried clothes.
+  - **Booking reminders** *(opt-in per member, off by default)*: Notify at `00:00` after **N idle days** without a wash/booking (with optional repeat), or when no future booking exists and you have **top wash priority** (with optional daily repeat, broadcasting to other opted-in members if left unbooked).
 
 ### 🍽️ Dishes（洗碗）
 - **Lunch &amp; Dinner Counted Separately**: Each person can join or pause Lunch and Dinner on their own in Settings.
-- **Fair Rotation**: Whoever washed the fewest times goes first (ties broken by longest wait). New members start at the group's lowest count so it stays fair.
-- **One Person per Meal**: Tap **`[Name] 洗完了`** to mark today, tap again to undo, or open **`其他人洗了？`** to pick someone else.
-- **Monthly Calendar**: View and edit any day's Lunch or Dinner wash right under the calendar, with a warning before deleting past records.
+- **Fair Rotation**: Whoever washed the fewest times goes first (ties broken by longest wait). Joining members start at the group's lowest count so it stays fair.
+- **1-Tap Calendar Logging**: Pick any date on the calendar and tap a member in Lunch or Dinner to log or undo (today's next-up person is highlighted), with a warning before deleting past records.
 
 ### 📱 Easy for Everyone at Home
 - **No Login Needed**: Open the page and tap right away. Clean 3-tab layout (**洗衣**, **洗碗**, **設定**) with 10 user colors.
 - **Install on Your Phone (PWA)**: Add to your phone home screen on Android Chrome or iOS Safari to open full-screen with no URL bar.
 - **Server Timezone**: Always uses the server's timezone (`TZ`), even when someone is traveling.
-- **Debug &amp; Backup**: Turn on **Debug 模式** at the bottom to inspect priority calculations, configure/test member `ntfy` topics, or **download / restore** a full JSON backup.
+- **Debug &amp; Backup**: Turn on **Debug 模式** at the bottom to inspect priority calculations, configure/test member `ntfy` topics, adjust the laundry next-to-book ranking pool, or **download / restore** a full JSON backup.
 
 ---
 
@@ -144,7 +144,7 @@ home-tools/
 │   ├── public/               # App icons, PWA manifest, service worker
 │   └── src/
 │       ├── api/              # API helper
-│       ├── components/       # Laundry, Dishes, Settings, ConfirmModal
+│       ├── components/       # Laundry, Dishes, Settings, ConfirmModal, AutoFitText
 │       ├── utils/            # Date helpers
 │       ├── i18n.tsx          # Traditional Chinese & English text
 │       └── App.tsx           # Main 3-tab layout & Debug Mode switch

@@ -2,7 +2,7 @@ import json
 from datetime import date, datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -131,6 +131,7 @@ class LaundryNotification(Base):
 class DishLog(Base):
     __tablename__ = "dish_logs"
     __table_args__ = (
+        UniqueConstraint("wash_date", "meal_type", name="uq_dish_logs_date_meal"),
         Index("ix_dish_logs_meal_user_date", "meal_type", "user_id", "wash_date"),
         Index("ix_dish_logs_date_meal", "wash_date", "meal_type"),
     )

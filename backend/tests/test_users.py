@@ -68,3 +68,23 @@ def test_delete_user_cascades_notifications_and_logs(client, db_session):
     assert len(db_session.scalars(select(LaundryNotification)).all()) == 0
     assert client.get("/api/dishes/logs").json() == []
     assert client.get("/api/laundry/day/2026-12-25").json()["state"] == "open"
+
+
+def test_health_info_and_test_notification_endpoint(client, monkeypatch):
+    assert client.get("/api/health").json() == {"status": "ok"}
+
+    info = client.get("/api/info").json()
+    assert info["timezone"] == "Asia/Hong_Kong"
+    assert "current_local_time" in info
+
+    user = client.post("/api/users", json={"name": "Alice", "ntfy_topic": "family-alice"}).json()
+
+    def fake_send(topic: str, title: str, message: str, **_kwargs):
+        return True, f"http://ntfy/{topic}", "Notification sent"
+
+    monkeypatch.setattr("app.routers.users.send_ntfy_message", fake_send)
+    res = client.post(f"/api/users/{user['id']}/test-notification")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is True
+    assert body["topic"] == "family-alice"

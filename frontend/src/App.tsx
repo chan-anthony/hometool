@@ -57,6 +57,18 @@ export function App() {
     void loadUsers();
   }, [loadUsers]);
 
+  useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        void loadUsers();
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [loadUsers]);
+
   async function handleQuickCreateFirstUser(e: FormEvent) {
     e.preventDefault();
     const trimmed = firstMemberName.trim();
@@ -64,7 +76,13 @@ export function App() {
     setCreatingFirst(true);
     setError(null);
     try {
-      await api.createUser({ name: trimmed });
+      await api.createUser({
+        name: trimmed,
+        notify_reminders: [],
+        collect_reminders: [],
+        in_lunch_rotation: false,
+        in_dinner_rotation: false,
+      });
       setFirstMemberName("");
       await loadUsers();
     } catch (err) {

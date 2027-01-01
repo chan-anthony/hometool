@@ -295,9 +295,10 @@ def _delay_pending_schedules_after_wash(
             )
         ).all()
     )
-    # Any already-washed future date W blocks W and W + 1 day
+    # Any already-washed future date W blocks W - 1, W, and W + 1 day (1 rest day on both sides)
     blocked_dates: set[date] = set()
     for w_date in future_washed_dates:
+        blocked_dates.add(w_date - timedelta(days=1))
         blocked_dates.add(w_date)
         blocked_dates.add(w_date + timedelta(days=1))
 

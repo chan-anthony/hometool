@@ -192,26 +192,51 @@ export function SettingsView({ users, debugMode, onRefreshUsers }: SettingsViewP
     void api.getInfo().then(setAppInfo).catch(() => {});
   }, []);
 
+  const prevUsersRef = useRef<Map<number, User>>(new Map());
+
   useEffect(() => {
-    const next: Record<number, UserDraft> = {};
-    for (const u of users) {
-      const list = Array.isArray(u.notify_reminders) ? u.notify_reminders : DEFAULT_REMINDERS;
-      const collectList = Array.isArray(u.collect_reminders) ? u.collect_reminders : [];
-      next[u.id] = {
-        name: u.name,
-        avatar_color: u.avatar_color,
-        ntfy_topic: u.ntfy_topic ?? "",
-        notify_reminders: sortReminders(list),
-        collect_reminders: sortReminders(collectList),
-        booking_reminder_days: u.booking_reminder_days ?? null,
-        booking_reminder_repeat_days: u.booking_reminder_repeat_days ?? null,
-        notify_when_next_to_book: Boolean(u.notify_when_next_to_book),
-        notify_when_next_to_book_repeat_daily: Boolean(u.notify_when_next_to_book_repeat_daily),
-        in_lunch_rotation: u.in_lunch_rotation,
-        in_dinner_rotation: u.in_dinner_rotation,
-      };
-    }
-    setDrafts(next);
+    const prevUsers = prevUsersRef.current;
+    prevUsersRef.current = new Map(users.map((u) => [u.id, u]));
+    setDrafts((prev) => {
+      const next: Record<number, UserDraft> = {};
+      for (const u of users) {
+        const existingDraft = prev[u.id];
+        const prevUser = prevUsers.get(u.id);
+        const serverChanged =
+          !prevUser || JSON.stringify(prevUser) !== JSON.stringify(u);
+        if (
+          existingDraft &&
+          prevUser &&
+          !serverChanged &&
+          isDraftDirty(prevUser, existingDraft)
+        ) {
+          next[u.id] = existingDraft;
+        } else {
+          const list = Array.isArray(u.notify_reminders)
+            ? u.notify_reminders
+            : DEFAULT_REMINDERS;
+          const collectList = Array.isArray(u.collect_reminders)
+            ? u.collect_reminders
+            : [];
+          next[u.id] = {
+            name: u.name,
+            avatar_color: u.avatar_color,
+            ntfy_topic: u.ntfy_topic ?? "",
+            notify_reminders: sortReminders(list),
+            collect_reminders: sortReminders(collectList),
+            booking_reminder_days: u.booking_reminder_days ?? null,
+            booking_reminder_repeat_days: u.booking_reminder_repeat_days ?? null,
+            notify_when_next_to_book: Boolean(u.notify_when_next_to_book),
+            notify_when_next_to_book_repeat_daily: Boolean(
+              u.notify_when_next_to_book_repeat_daily
+            ),
+            in_lunch_rotation: u.in_lunch_rotation,
+            in_dinner_rotation: u.in_dinner_rotation,
+          };
+        }
+      }
+      return next;
+    });
   }, [users]);
 
   function updateDraft(userId: number, patch: Partial<UserDraft>) {

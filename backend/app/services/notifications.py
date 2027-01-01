@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import LaundryNotification, LaundryRequest, User, utc_now
-from app.services.laundry import get_laundry_calendar
+from app.services.laundry import _to_utc, get_laundry_calendar
 
 logger = logging.getLogger(__name__)
 
@@ -543,7 +543,7 @@ def check_and_send_booking_reminders(
             continue
 
         last_sent = last_sent_by_user.get(u.id)
-        if last_sent is not None and last_sent >= last_washed:
+        if last_sent is not None and last_sent > last_washed:
             repeat_days = u.booking_reminder_repeat_days
             if repeat_days is None or repeat_days <= 0:
                 continue
@@ -613,20 +613,24 @@ def check_and_send_next_candidate_booking_notifications(
 
     today = now_local.date()
     midnight_start = datetime(today.year, today.month, today.day, 0, 0, 0, tzinfo=tz)
-    if not (midnight_start <= now_local < midnight_start + timedelta(minutes=5)):
+    if not (midnight_start <= now_local < midnight_start + timedelta(minutes=15)):
         return 0
 
     # Single query for all active bookings >= today:
-    # any booking strictly after today blocks notification; bookings on today are treated as washing today.
+    # any booking strictly after today blocks notification; on today, only the priority winner washes today.
     upcoming_active = db.execute(
-        select(LaundryRequest.user_id, LaundryRequest.target_date).where(
+        select(
+            LaundryRequest.id,
+            LaundryRequest.user_id,
+            LaundryRequest.target_date,
+            LaundryRequest.created_at,
+        ).where(
             LaundryRequest.status == "active",
             LaundryRequest.target_date >= today,
         )
     ).all()
-    if any(t_date > today for _, t_date in upcoming_active):
+    if any(t_date > today for _, _, t_date, _ in upcoming_active):
         return 0
-    today_booked_user_ids = {uid for uid, _ in upcoming_active}
 
     all_users = list(
         db.scalars(
@@ -650,6 +654,21 @@ def check_and_send_next_candidate_booking_notifications(
         ).all()
     )
     latest_global_wash: Optional[date] = max(last_washed_by_user.values(), default=None)
+
+    # Only today's priority winner (not waitlisted candidates) is treated as washing today.
+    today_already_washed = latest_global_wash == today
+    today_booked_user_ids: set[int] = set()
+    if upcoming_active and not today_already_washed:
+        sorted_today = sorted(
+            upcoming_active,
+            key=lambda row: (
+                0 if row[1] not in last_washed_by_user else 1,
+                last_washed_by_user.get(row[1]) or date.min,
+                _to_utc(row[3]),
+                row[0],
+            ),
+        )
+        today_booked_user_ids = {sorted_today[0][1]}
 
     # Treat users booked today as effectively washing today when ranking the *next* priority user
     effective_last_date: dict[int, date] = {

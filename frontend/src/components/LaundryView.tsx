@@ -142,6 +142,17 @@ export function LaundryView({
     await Promise.all([loadMonthData(), refreshEarliestDate()]);
   }, [loadMonthData, refreshEarliestDate]);
 
+  const prevTodayRef = useRef(todayStr);
+
+  useEffect(() => {
+    const prevToday = prevTodayRef.current;
+    if (todayStr !== prevToday) {
+      prevTodayRef.current = todayStr;
+      setSelectedDate((curr) => (curr === prevToday ? todayStr : curr));
+      setWindowAnchorDate((curr) => (curr === prevToday ? todayStr : curr));
+    }
+  }, [todayStr]);
+
   useEffect(() => {
     void loadMonthData();
   }, [loadMonthData]);
@@ -149,6 +160,18 @@ export function LaundryView({
   useEffect(() => {
     void refreshEarliestDate();
   }, [refreshEarliestDate]);
+
+  useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        void reloadAll();
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [reloadAll]);
 
   const dayMap = useMemo(() => {
     const map = new Map<string, LaundryDay>();

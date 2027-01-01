@@ -106,6 +106,17 @@ export function DishesView({
     await Promise.all([loadOverview(), loadWindowLogs()]);
   }, [loadOverview, loadWindowLogs]);
 
+  const prevTodayRef = useRef(todayStr);
+
+  useEffect(() => {
+    const prevToday = prevTodayRef.current;
+    if (todayStr !== prevToday) {
+      prevTodayRef.current = todayStr;
+      setSelectedDate((curr) => (curr === prevToday ? todayStr : curr));
+      setWindowAnchorDate((curr) => (curr === prevToday ? todayStr : curr));
+    }
+  }, [todayStr]);
+
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
@@ -113,6 +124,18 @@ export function DishesView({
   useEffect(() => {
     void loadWindowLogs();
   }, [loadWindowLogs]);
+
+  useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        void loadData();
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [loadData]);
 
   const logsByDate = useMemo(() => {
     const map = new Map<string, { lunch?: DishLog; dinner?: DishLog }>();
