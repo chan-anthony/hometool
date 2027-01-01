@@ -49,53 +49,46 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
 
+    @staticmethod
+    def _parse_reminder_slots(
+        raw: Optional[str],
+        default_offset: int,
+        default_time: str,
+        fallback: list[dict],
+    ) -> list[dict]:
+        if raw is None:
+            return fallback
+        try:
+            parsed = json.loads(raw)
+            if not isinstance(parsed, list):
+                return fallback
+            cleaned: list[dict] = []
+            seen: set[tuple[int, str]] = set()
+            for item in parsed:
+                if not isinstance(item, dict):
+                    continue
+                day_offset = int(item.get("day_offset", default_offset))
+                time_str = str(item.get("time", default_time))
+                key = (day_offset, time_str)
+                if key not in seen:
+                    seen.add(key)
+                    cleaned.append({"day_offset": day_offset, "time": time_str})
+            cleaned.sort(key=lambda r: (r["day_offset"], r["time"]))
+            return cleaned
+        except Exception:
+            return fallback
+
     @property
     def notify_reminders_values(self) -> list[dict]:
         """Return sorted list of {'day_offset': int, 'time': 'HH:MM'} reminders (default: 07:00 on washing day)."""
-        if self.notify_reminders is not None:
-            try:
-                parsed = json.loads(self.notify_reminders)
-                if isinstance(parsed, list):
-                    cleaned: list[dict] = []
-                    seen: set[tuple[int, str]] = set()
-                    for item in parsed:
-                        if not isinstance(item, dict):
-                            continue
-                        day_offset = int(item.get("day_offset", 0))
-                        time_str = str(item.get("time", "07:00"))
-                        key = (day_offset, time_str)
-                        if key not in seen:
-                            seen.add(key)
-                            cleaned.append({"day_offset": day_offset, "time": time_str})
-                    cleaned.sort(key=lambda r: (r["day_offset"], r["time"]))
-                    return cleaned
-            except Exception:
-                pass
-        return [{"day_offset": 0, "time": "07:00"}]
+        return self._parse_reminder_slots(
+            self.notify_reminders, 0, "07:00", [{"day_offset": 0, "time": "07:00"}]
+        )
 
     @property
     def collect_reminders_values(self) -> list[dict]:
         """Return sorted list of {'day_offset': int, 'time': 'HH:MM'} post-wash collect reminders (default: empty)."""
-        if self.collect_reminders is not None:
-            try:
-                parsed = json.loads(self.collect_reminders)
-                if isinstance(parsed, list):
-                    cleaned: list[dict] = []
-                    seen: set[tuple[int, str]] = set()
-                    for item in parsed:
-                        if not isinstance(item, dict):
-                            continue
-                        day_offset = int(item.get("day_offset", 2))
-                        time_str = str(item.get("time", "18:00"))
-                        key = (day_offset, time_str)
-                        if key not in seen:
-                            seen.add(key)
-                            cleaned.append({"day_offset": day_offset, "time": time_str})
-                    cleaned.sort(key=lambda r: (r["day_offset"], r["time"]))
-                    return cleaned
-            except Exception:
-                pass
-        return []
+        return self._parse_reminder_slots(self.collect_reminders, 2, "18:00", [])
 
 
 class LaundryRequest(Base):

@@ -37,56 +37,31 @@ async def _notification_loop() -> None:
         await asyncio.sleep(interval)
 
 
+_USER_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("notify_lead_hours_list", "VARCHAR(200)"),
+    ("notify_reminders", "TEXT"),
+    ("collect_reminders", "TEXT"),
+    ("booking_reminder_days", "INTEGER"),
+    ("booking_reminder_repeat_days", "INTEGER"),
+    ("booking_reminder_time", "VARCHAR(5) NOT NULL DEFAULT '00:00'"),
+    ("notify_when_next_to_book", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("notify_when_next_to_book_repeat_daily", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("include_in_laundry_next_ranking", "BOOLEAN NOT NULL DEFAULT TRUE"),
+)
+
+
 def _ensure_schema_columns() -> None:
     inspector = inspect(engine)
-    if "users" in inspector.get_table_names():
-        existing_cols = {c["name"] for c in inspector.get_columns("users")}
-        if "notify_lead_hours_list" not in existing_cols:
-            with engine.begin() as conn:
-                conn.execute(text("ALTER TABLE users ADD COLUMN notify_lead_hours_list VARCHAR(200)"))
-            logger.info("Added missing column users.notify_lead_hours_list")
-        if "notify_reminders" not in existing_cols:
-            with engine.begin() as conn:
-                conn.execute(text("ALTER TABLE users ADD COLUMN notify_reminders TEXT"))
-            logger.info("Added missing column users.notify_reminders")
-        if "collect_reminders" not in existing_cols:
-            with engine.begin() as conn:
-                conn.execute(text("ALTER TABLE users ADD COLUMN collect_reminders TEXT"))
-            logger.info("Added missing column users.collect_reminders")
-        if "booking_reminder_days" not in existing_cols:
-            with engine.begin() as conn:
-                conn.execute(text("ALTER TABLE users ADD COLUMN booking_reminder_days INTEGER"))
-            logger.info("Added missing column users.booking_reminder_days")
-        if "booking_reminder_repeat_days" not in existing_cols:
-            with engine.begin() as conn:
-                conn.execute(text("ALTER TABLE users ADD COLUMN booking_reminder_repeat_days INTEGER"))
-            logger.info("Added missing column users.booking_reminder_repeat_days")
-        if "booking_reminder_time" not in existing_cols:
-            with engine.begin() as conn:
-                conn.execute(
-                    text("ALTER TABLE users ADD COLUMN booking_reminder_time VARCHAR(5) NOT NULL DEFAULT '00:00'")
-                )
-            logger.info("Added missing column users.booking_reminder_time")
-        if "notify_when_next_to_book" not in existing_cols:
-            with engine.begin() as conn:
-                conn.execute(
-                    text("ALTER TABLE users ADD COLUMN notify_when_next_to_book BOOLEAN NOT NULL DEFAULT FALSE")
-                )
-            logger.info("Added missing column users.notify_when_next_to_book")
-        if "notify_when_next_to_book_repeat_daily" not in existing_cols:
-            with engine.begin() as conn:
-                conn.execute(
-                    text(
-                        "ALTER TABLE users ADD COLUMN notify_when_next_to_book_repeat_daily BOOLEAN NOT NULL DEFAULT FALSE"
-                    )
-                )
-            logger.info("Added missing column users.notify_when_next_to_book_repeat_daily")
-        if "include_in_laundry_next_ranking" not in existing_cols:
-            with engine.begin() as conn:
-                conn.execute(
-                    text("ALTER TABLE users ADD COLUMN include_in_laundry_next_ranking BOOLEAN NOT NULL DEFAULT TRUE")
-                )
-            logger.info("Added missing column users.include_in_laundry_next_ranking")
+    if "users" not in inspector.get_table_names():
+        return
+    existing_cols = {c["name"] for c in inspector.get_columns("users")}
+    missing = [(col, ddl) for col, ddl in _USER_MIGRATION_COLUMNS if col not in existing_cols]
+    if not missing:
+        return
+    with engine.begin() as conn:
+        for col, ddl in missing:
+            conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {ddl}"))
+            logger.info("Added missing column users.%s", col)
 
 
 def _init_db_with_retry(max_attempts: int = 10, delay_seconds: float = 1.5) -> None:

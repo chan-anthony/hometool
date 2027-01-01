@@ -1,6 +1,6 @@
 import json
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -40,7 +40,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
     if existing is not None:
         raise HTTPException(status_code=409, detail=f"User '{clean_name}' already exists")
 
-    user_count = len(db.scalars(select(User.id)).all())
+    user_count = db.scalar(select(func.count(User.id))) or 0
     color = payload.avatar_color or DEFAULT_PALETTE[user_count % len(DEFAULT_PALETTE)]
     topic = payload.ntfy_topic.strip() if payload.ntfy_topic else None
     if topic == "":

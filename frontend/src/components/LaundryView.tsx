@@ -14,7 +14,7 @@ import {
 import { api } from "../api/client";
 import { useI18n } from "../i18n";
 import type { LaundryCalendarResponse, LaundryDay, User } from "../types";
-import { addDaysYMD, parseYMD } from "../utils/date";
+import { addDaysYMD, buildRollingWindow, parseYMD } from "../utils/date";
 import { AutoFitText } from "./AutoFitText";
 import { ConfirmModal } from "./ConfirmModal";
 
@@ -103,29 +103,10 @@ export function LaundryView({
     setPendingPriorityWarning(null);
   }, [selectedDate]);
 
-  const { windowStart, windowEnd, windowDates, rangeLabel } = useMemo(() => {
-    const anchor = parseYMD(windowAnchorDate);
-    const mondayOffset = (anchor.getDay() + 6) % 7;
-    const anchorMonday = addDaysYMD(windowAnchorDate, -mondayOffset);
-    const start = addDaysYMD(anchorMonday, -14); // 2 weeks before anchor's week
-    const dates: string[] = [];
-    for (let i = 0; i < 35; i++) {
-      dates.push(addDaysYMD(start, i));
-    }
-    const end = dates[dates.length - 1];
-    const startDate = parseYMD(start);
-    const endDate = parseYMD(end);
-    const sameMonth =
-      startDate.getFullYear() === endDate.getFullYear() &&
-      startDate.getMonth() === endDate.getMonth();
-    const sameYear = startDate.getFullYear() === endDate.getFullYear();
-    const label = sameMonth
-      ? startDate.toLocaleString(locale, { month: "long", year: "numeric" })
-      : sameYear
-        ? `${startDate.toLocaleString(locale, { month: "short", year: "numeric" })} – ${endDate.toLocaleString(locale, { month: "short" })}`
-        : `${startDate.toLocaleString(locale, { month: "short", year: "numeric" })} – ${endDate.toLocaleString(locale, { month: "short", year: "numeric" })}`;
-    return { windowStart: start, windowEnd: end, windowDates: dates, rangeLabel: label };
-  }, [windowAnchorDate, locale]);
+  const { windowStart, windowEnd, windowDates, rangeLabel } = useMemo(
+    () => buildRollingWindow(windowAnchorDate, 35, locale),
+    [windowAnchorDate, locale]
+  );
 
   const loadMonthData = useCallback(async () => {
     setLoading(true);

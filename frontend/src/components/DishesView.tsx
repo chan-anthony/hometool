@@ -14,7 +14,7 @@ import {
 import { api } from "../api/client";
 import { useI18n } from "../i18n";
 import type { DishLog, DishOverviewResponse, MealType, User } from "../types";
-import { addDaysYMD, parseYMD } from "../utils/date";
+import { addDaysYMD, buildRollingWindow, parseYMD } from "../utils/date";
 import { AutoFitText } from "./AutoFitText";
 import { ConfirmModal } from "./ConfirmModal";
 
@@ -75,39 +75,25 @@ export function DishesView({
     };
   }, []);
 
-  const { windowStart, windowEnd, windowDates, rangeLabel } = useMemo(() => {
-    const anchor = parseYMD(windowAnchorDate);
-    const mondayOffset = (anchor.getDay() + 6) % 7;
-    const anchorMonday = addDaysYMD(windowAnchorDate, -mondayOffset);
-    const start = addDaysYMD(anchorMonday, -14); // 2 weeks before anchor's week + anchor's week (3 weeks total)
-    const dates: string[] = [];
-    for (let i = 0; i < 21; i++) {
-      dates.push(addDaysYMD(start, i));
-    }
-    const end = dates[dates.length - 1];
-    const startDate = parseYMD(start);
-    const endDate = parseYMD(end);
-    const sameMonth =
-      startDate.getFullYear() === endDate.getFullYear() &&
-      startDate.getMonth() === endDate.getMonth();
-    const sameYear = startDate.getFullYear() === endDate.getFullYear();
-    const label = sameMonth
-      ? startDate.toLocaleString(locale, { month: "long", year: "numeric" })
-      : sameYear
-        ? `${startDate.toLocaleString(locale, { month: "short", year: "numeric" })} – ${endDate.toLocaleString(locale, { month: "short" })}`
-        : `${startDate.toLocaleString(locale, { month: "short", year: "numeric" })} – ${endDate.toLocaleString(locale, { month: "short", year: "numeric" })}`;
-    return { windowStart: start, windowEnd: end, windowDates: dates, rangeLabel: label };
-  }, [windowAnchorDate, locale]);
+  const { windowStart, windowEnd, windowDates, rangeLabel } = useMemo(
+    () => buildRollingWindow(windowAnchorDate, 21, locale),
+    [windowAnchorDate, locale]
+  );
 
-  const loadData = useCallback(async () => {
+  const loadOverview = useCallback(async () => {
+    try {
+      const ov = await api.getDishOverview();
+      setOverview(ov);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.loadDishesError);
+    }
+  }, [t.loadDishesError]);
+
+  const loadWindowLogs = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [ov, logsRes] = await Promise.all([
-        api.getDishOverview(),
-        api.getDishLogs(undefined, 200, windowStart, windowEnd),
-      ]);
-      setOverview(ov);
+      const logsRes = await api.getDishLogs(undefined, 200, windowStart, windowEnd);
       setWindowLogs(logsRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.loadDishesError);
@@ -116,9 +102,17 @@ export function DishesView({
     }
   }, [windowStart, windowEnd, t.loadDishesError]);
 
+  const loadData = useCallback(async () => {
+    await Promise.all([loadOverview(), loadWindowLogs()]);
+  }, [loadOverview, loadWindowLogs]);
+
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadOverview();
+  }, [loadOverview]);
+
+  useEffect(() => {
+    void loadWindowLogs();
+  }, [loadWindowLogs]);
 
   const logsByDate = useMemo(() => {
     const map = new Map<string, { lunch?: DishLog; dinner?: DishLog }>();

@@ -2,9 +2,10 @@ import base64
 import logging
 from datetime import date, datetime, timedelta
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -18,6 +19,20 @@ _WEEKDAYS_SHORT_ZH = ("一", "二", "三", "四", "五", "六", "日")
 
 def _short_date_zh(d: date) -> str:
     return f"{d.month}/{d.day} ({_WEEKDAYS_SHORT_ZH[d.weekday()]})"
+
+
+def _normalize_local_now(now_local: Optional[datetime]) -> tuple[datetime, ZoneInfo]:
+    tz = get_settings().zoneinfo
+    if now_local is None:
+        return datetime.now(tz), tz
+    if now_local.tzinfo is None:
+        return now_local.replace(tzinfo=tz), tz
+    return now_local.astimezone(tz), tz
+
+
+def _format_earliest_label(earliest_open: date, today: date) -> str:
+    label = _short_date_zh(earliest_open)
+    return f"{label}（今天）" if earliest_open == today else label
 
 
 def _encode_header_value(value: str) -> str:
@@ -131,14 +146,7 @@ def check_and_send_due_laundry_notifications(
     sender=send_ntfy_message,
 ) -> int:
     """Check upcoming assigned laundry dates (anchored at 00:00 local time) and send due ntfy reminders."""
-    settings = get_settings()
-    tz = settings.zoneinfo
-    if now_local is None:
-        now_local = datetime.now(tz)
-    elif now_local.tzinfo is None:
-        now_local = now_local.replace(tzinfo=tz)
-    else:
-        now_local = now_local.astimezone(tz)
+    now_local, tz = _normalize_local_now(now_local)
 
     today = now_local.date()
     end_date = today + timedelta(days=14)
@@ -290,14 +298,7 @@ def check_and_send_collect_clothes_reminders(
     sender=send_ntfy_message,
 ) -> int:
     """Remind users to take their clothes down at configured day_offset + time slots after a wash."""
-    settings = get_settings()
-    tz = settings.zoneinfo
-    if now_local is None:
-        now_local = datetime.now(tz)
-    elif now_local.tzinfo is None:
-        now_local = now_local.replace(tzinfo=tz)
-    else:
-        now_local = now_local.astimezone(tz)
+    now_local, tz = _normalize_local_now(now_local)
 
     today = now_local.date()
     window_start = today - timedelta(days=7)
@@ -435,15 +436,21 @@ def check_and_send_collect_clothes_reminders(
 
 
 def _find_earliest_open_date(db: Session, today: date) -> date:
-    lookahead_start = today - timedelta(days=1)
-    lookahead_end = today + timedelta(days=45)
-    cal = get_laundry_calendar(db, lookahead_start, lookahead_end)
+    rows = db.execute(
+        select(LaundryRequest.target_date, LaundryRequest.status)
+        .where(
+            LaundryRequest.target_date >= today - timedelta(days=1),
+            LaundryRequest.target_date <= today + timedelta(days=45),
+            LaundryRequest.status.in_(["washed", "active"]),
+        )
+        .distinct()
+    ).all()
     blocked: set[date] = set()
-    for d in cal.days:
-        if d.state == "washed" or (d.state == "scheduled" and d.target_date >= today):
-            blocked.add(d.target_date - timedelta(days=1))
-            blocked.add(d.target_date)
-            blocked.add(d.target_date + timedelta(days=1))
+    for d, req_status in rows:
+        if req_status == "washed" or d >= today:
+            blocked.add(d - timedelta(days=1))
+            blocked.add(d)
+            blocked.add(d + timedelta(days=1))
     candidate = today
     for _ in range(60):
         if candidate not in blocked:
@@ -458,18 +465,13 @@ def check_and_send_booking_reminders(
     sender=send_ntfy_message,
 ) -> int:
     """Remind users to book a laundry date when N days have passed since last wash with no upcoming booking."""
-    settings = get_settings()
-    tz = settings.zoneinfo
-    if now_local is None:
-        now_local = datetime.now(tz)
-    elif now_local.tzinfo is None:
-        now_local = now_local.replace(tzinfo=tz)
-    else:
-        now_local = now_local.astimezone(tz)
+    now_local, tz = _normalize_local_now(now_local)
 
     today = now_local.date()
     day_start = datetime(today.year, today.month, today.day, 0, 0, 0, tzinfo=tz)
     day_end = day_start + timedelta(days=1)
+    if not (day_start <= now_local < day_end):
+        return 0
 
     eligible_users = list(
         db.scalars(
@@ -496,34 +498,33 @@ def check_and_send_booking_reminders(
         ).all()
     )
 
-    # Most recent washed date (<= today) per user
-    washed_rows = db.execute(
-        select(LaundryRequest.user_id, LaundryRequest.target_date)
-        .where(
-            LaundryRequest.user_id.in_(user_ids),
-            LaundryRequest.status == "washed",
-            LaundryRequest.target_date <= today,
-        )
-        .order_by(LaundryRequest.target_date.asc())
-    ).all()
-    last_washed_by_user: dict[int, date] = {}
-    for uid, w_date in washed_rows:
-        last_washed_by_user[uid] = w_date
+    # Most recent washed date (<= today) per user via SQL GROUP BY
+    last_washed_by_user: dict[int, date] = dict(
+        db.execute(
+            select(LaundryRequest.user_id, func.max(LaundryRequest.target_date))
+            .where(
+                LaundryRequest.user_id.in_(user_ids),
+                LaundryRequest.status == "washed",
+                LaundryRequest.target_date <= today,
+            )
+            .group_by(LaundryRequest.user_id)
+        ).all()
+    )
 
-    # Track latest booking_sent date per user to support once-per-cycle or repeat-every-K-days
-    sent_rows = db.execute(
-        select(LaundryNotification.user_id, LaundryNotification.target_date)
-        .where(
-            LaundryNotification.user_id.in_(user_ids),
-            LaundryNotification.status == "booking_sent",
-        )
-        .order_by(LaundryNotification.target_date.asc())
-    ).all()
-    last_sent_by_user: dict[int, date] = {}
-    for uid, s_date in sent_rows:
-        last_sent_by_user[uid] = s_date
+    # Latest booking_sent date per user via SQL GROUP BY
+    last_sent_by_user: dict[int, date] = dict(
+        db.execute(
+            select(LaundryNotification.user_id, func.max(LaundryNotification.target_date))
+            .where(
+                LaundryNotification.user_id.in_(user_ids),
+                LaundryNotification.status == "booking_sent",
+            )
+            .group_by(LaundryNotification.user_id)
+        ).all()
+    )
 
     earliest_open: Optional[date] = None
+    earliest_label: Optional[str] = None
     sent_count = 0
     pending_records: list[LaundryNotification] = []
 
@@ -541,10 +542,6 @@ def check_and_send_booking_reminders(
         if days_since < u.booking_reminder_days:
             continue
 
-        # Always trigger at 00:00 local time on/after day N
-        if not (day_start <= now_local < day_end):
-            continue
-
         last_sent = last_sent_by_user.get(u.id)
         if last_sent is not None and last_sent >= last_washed:
             repeat_days = u.booking_reminder_repeat_days
@@ -555,12 +552,9 @@ def check_and_send_booking_reminders(
 
         if earliest_open is None:
             earliest_open = _find_earliest_open_date(db, today)
+            earliest_label = _format_earliest_label(earliest_open, today)
+        assert earliest_label is not None
 
-        earliest_label = (
-            f"{_short_date_zh(earliest_open)}（今天）"
-            if earliest_open == today
-            else _short_date_zh(earliest_open)
-        )
         title = "🧺 差唔多可以約洗衫啦～"
         body = f"已 {days_since} 天未洗衫｜📅 最快空檔：{earliest_label}"
 
@@ -614,44 +608,25 @@ def check_and_send_next_candidate_booking_notifications(
     now_local: Optional[datetime] = None,
     sender=send_ntfy_message,
 ) -> int:
-    """At 00:00, if no upcoming booking exists, notify the #1 longest-waiting user if they opted in."""
-    settings = get_settings()
-    tz = settings.zoneinfo
-    if now_local is None:
-        now_local = datetime.now(tz)
-    elif now_local.tzinfo is None:
-        now_local = now_local.replace(tzinfo=tz)
-    else:
-        now_local = now_local.astimezone(tz)
+    """At 00:00, if no future booking exists (> today), notify #1 (or broadcast after earliest open day passes)."""
+    now_local, tz = _normalize_local_now(now_local)
 
     today = now_local.date()
     midnight_start = datetime(today.year, today.month, today.day, 0, 0, 0, tzinfo=tz)
-    midnight_window_end = midnight_start + timedelta(minutes=5)
-    if not (midnight_start <= now_local < midnight_window_end):
+    if not (midnight_start <= now_local < midnight_start + timedelta(minutes=5)):
         return 0
 
-    # Only notify when no future booking exists strictly after today (> today).
-    # Today having an active booking or already being washed does not block notifying
-    # the next #1 priority user at 00:00.
-    has_future_booking = db.scalar(
-        select(LaundryRequest.id)
-        .where(
+    # Single query for all active bookings >= today:
+    # any booking strictly after today blocks notification; bookings on today are treated as washing today.
+    upcoming_active = db.execute(
+        select(LaundryRequest.user_id, LaundryRequest.target_date).where(
             LaundryRequest.status == "active",
-            LaundryRequest.target_date > today,
+            LaundryRequest.target_date >= today,
         )
-        .limit(1)
-    )
-    if has_future_booking is not None:
+    ).all()
+    if any(t_date > today for _, t_date in upcoming_active):
         return 0
-
-    today_booked_user_ids = set(
-        db.scalars(
-            select(LaundryRequest.user_id).where(
-                LaundryRequest.status == "active",
-                LaundryRequest.target_date == today,
-            )
-        ).all()
-    )
+    today_booked_user_ids = {uid for uid, _ in upcoming_active}
 
     all_users = list(
         db.scalars(
@@ -663,25 +638,24 @@ def check_and_send_next_candidate_booking_notifications(
     if not all_users:
         return 0
 
-    washed_rows = db.execute(
-        select(LaundryRequest.user_id, LaundryRequest.target_date)
-        .where(
-            LaundryRequest.status == "washed",
-            LaundryRequest.target_date <= today,
-        )
-        .order_by(LaundryRequest.target_date.asc())
-    ).all()
-    last_washed_by_user: dict[int, date] = {}
-    latest_global_wash: Optional[date] = None
-    for uid, w_date in washed_rows:
-        last_washed_by_user[uid] = w_date
-        if latest_global_wash is None or w_date > latest_global_wash:
-            latest_global_wash = w_date
+    # Most recent washed date (<= today) per user via SQL GROUP BY (1 row per user)
+    last_washed_by_user: dict[int, date] = dict(
+        db.execute(
+            select(LaundryRequest.user_id, func.max(LaundryRequest.target_date))
+            .where(
+                LaundryRequest.status == "washed",
+                LaundryRequest.target_date <= today,
+            )
+            .group_by(LaundryRequest.user_id)
+        ).all()
+    )
+    latest_global_wash: Optional[date] = max(last_washed_by_user.values(), default=None)
 
     # Treat users booked today as effectively washing today when ranking the *next* priority user
-    effective_last_date: dict[int, date] = dict(last_washed_by_user)
-    for uid in today_booked_user_ids:
-        effective_last_date[uid] = today
+    effective_last_date: dict[int, date] = {
+        **last_washed_by_user,
+        **{uid: today for uid in today_booked_user_ids},
+    }
 
     # Rank all eligible users by longest wait since last wash / today's booking (never washed first)
     all_users.sort(
@@ -697,7 +671,7 @@ def check_and_send_next_candidate_booking_notifications(
         cycle_anchor = today
 
     # Escalate to broadcast all opted-in users once the day after the earliest open date passes
-    # (cycle_anchor + 2 days is the earliest open date; cycle_anchor + 3 days is the day after it passed).
+    # (latest_global_wash + 2d is earliest open; + 3d is the day after it passed unbooked).
     is_escalated = (
         not today_booked_user_ids
         and latest_global_wash is not None
@@ -705,55 +679,63 @@ def check_and_send_next_candidate_booking_notifications(
     )
     targets = all_users if is_escalated else [all_users[0]]
 
+    # Filter opted-in targets before querying notification history or earliest open date
+    eligible_targets = [
+        (idx, u)
+        for idx, u in enumerate(targets)
+        if u.notify_when_next_to_book
+        and u.ntfy_topic
+        and effective_last_date.get(u.id) != today
+    ]
+    if not eligible_targets:
+        return 0
+
+    # Batch-load latest next_candidate_sent date per target user (avoids N+1 queries)
+    target_ids = [u.id for _, u in eligible_targets]
+    last_notified_by_user: dict[int, date] = dict(
+        db.execute(
+            select(LaundryNotification.user_id, func.max(LaundryNotification.target_date))
+            .where(
+                LaundryNotification.user_id.in_(target_ids),
+                LaundryNotification.status == "next_candidate_sent",
+            )
+            .group_by(LaundryNotification.user_id)
+        ).all()
+    )
+
     earliest_open: Optional[date] = None
     earliest_label: Optional[str] = None
     sent_count = 0
     pending_records: list[LaundryNotification] = []
 
-    for idx, candidate in enumerate(targets):
-        if not candidate.notify_when_next_to_book or not candidate.ntfy_topic:
-            continue
-        if effective_last_date.get(candidate.id) == today:
-            continue
-
-        # Deduplicate: daily repeat checks only today; otherwise once per wash/today-booking cycle
+    for idx, candidate in eligible_targets:
         dedup_floor = today if candidate.notify_when_next_to_book_repeat_daily else cycle_anchor
-        already_notified = db.scalar(
-            select(LaundryNotification.id)
-            .where(
-                LaundryNotification.user_id == candidate.id,
-                LaundryNotification.status == "next_candidate_sent",
-                LaundryNotification.target_date >= dedup_floor,
-            )
-            .limit(1)
-        )
-        if already_notified is not None:
+        last_notified = last_notified_by_user.get(candidate.id)
+        if last_notified is not None and last_notified >= dedup_floor:
             continue
 
         if earliest_open is None:
             earliest_open = _find_earliest_open_date(db, today)
-            earliest_label = (
-                f"{_short_date_zh(earliest_open)}（今天）"
-                if earliest_open == today
-                else _short_date_zh(earliest_open)
-            )
+            earliest_label = _format_earliest_label(earliest_open, today)
         assert earliest_label is not None
+        assert candidate.ntfy_topic is not None
 
         cand_last_washed = last_washed_by_user.get(candidate.id)
         if idx == 0:
             title = "🧺 輪到你優先約洗衫啦～"
-            if cand_last_washed is not None:
-                days_since = (today - cand_last_washed).days
-                body = f"目前未有人預約（已 {days_since} 天未洗）｜📅 最快空檔：{earliest_label}"
-            else:
-                body = f"目前未有人預約｜📅 最快空檔：{earliest_label}"
+            prefix = (
+                f"目前未有人預約（已 {(today - cand_last_washed).days} 天未洗）"
+                if cand_last_washed is not None
+                else "目前未有人預約"
+            )
         else:
             title = "🧺 未有人預約洗衫，有需要可以約啦～"
-            if cand_last_washed is not None:
-                days_since = (today - cand_last_washed).days
-                body = f"優先成員暫未預約（你已 {days_since} 天未洗）｜📅 最快空檔：{earliest_label}"
-            else:
-                body = f"優先成員暫未預約｜📅 最快空檔：{earliest_label}"
+            prefix = (
+                f"優先成員暫未預約（你已 {(today - cand_last_washed).days} 天未洗）"
+                if cand_last_washed is not None
+                else "優先成員暫未預約"
+            )
+        body = f"{prefix}｜📅 最快空檔：{earliest_label}"
 
         ok, _, detail = sender(
             topic=candidate.ntfy_topic,
@@ -774,21 +756,12 @@ def check_and_send_next_candidate_booking_notifications(
             )
         )
 
+        kind = "next-candidate" if idx == 0 else "escalated-broadcast"
         if ok:
             sent_count += 1
-            logger.info(
-                "Sent %s booking notice to %s (earliest=%s)",
-                "next-candidate" if idx == 0 else "escalated-broadcast",
-                candidate.name,
-                earliest_open,
-            )
+            logger.info("Sent %s booking notice to %s (earliest=%s)", kind, candidate.name, earliest_open)
         else:
-            logger.warning(
-                "Failed %s booking notice to %s: %s",
-                "next-candidate" if idx == 0 else "escalated-broadcast",
-                candidate.name,
-                detail,
-            )
+            logger.warning("Failed %s booking notice to %s: %s", kind, candidate.name, detail)
 
     if pending_records:
         db.add_all(pending_records)

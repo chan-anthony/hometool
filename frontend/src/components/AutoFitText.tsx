@@ -19,9 +19,12 @@ export function AutoFitText({
     const el = ref.current;
     if (!el) return;
 
-    const fit = () => {
+    let lastWidth = -1;
+
+    const fit = (force = false) => {
       const available = el.clientWidth;
-      if (available <= 0) return;
+      if (available <= 0 || (!force && available === lastWidth)) return;
+      lastWidth = available;
 
       el.style.fontSize = `${maxPx}px`;
       const needed = el.scrollWidth;
@@ -39,18 +42,18 @@ export function AutoFitText({
       }
     };
 
-    fit();
+    fit(true);
 
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(fit);
+      observer = new ResizeObserver(() => fit(false));
       observer.observe(el);
     }
 
     let cancelled = false;
     if (document.fonts?.ready) {
       void document.fonts.ready.then(() => {
-        if (!cancelled) fit();
+        if (!cancelled) fit(true);
       });
     }
 

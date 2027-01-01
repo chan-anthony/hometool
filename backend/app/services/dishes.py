@@ -85,61 +85,83 @@ def compute_join_offset(
     return max(existing_offset, needed_offset, 0)
 
 
-def get_meal_status(db: Session, meal_type: MealType, today: date) -> DishMealStatusOut:
-    active_col = User.in_lunch_rotation if meal_type == "lunch" else User.in_dinner_rotation
-    active_users = list(db.scalars(select(User).where(active_col.is_(True))).all())
+def _to_dish_log_out(log: DishLog) -> DishLogOut:
+    return DishLogOut(
+        id=log.id,
+        user=UserSummary.model_validate(log.user),
+        wash_date=log.wash_date,
+        meal_type=log.meal_type,  # type: ignore[arg-type]
+        note=log.note,
+        created_at=log.created_at,
+    )
 
-    counts, last_dates, last_created = _get_meal_stats_map(db, meal_type)
 
-    # Also compute exact last created_at on each user's most recent wash_date for deterministic tie-breaking
+def _build_meal_status(
+    meal_type: MealType,
+    today: date,
+    active_users: list[User],
+    counts: dict[int, int],
+    last_dates: dict[int, date],
+    last_created: dict[int, datetime],
+    today_logs: list[DishLog],
+) -> DishMealStatusOut:
     raw_entries = []
     for u in active_users:
         actual = counts.get(u.id, 0)
         offset = _get_user_offset(u, meal_type)
-        effective = actual + offset
         last_d = last_dates.get(u.id)
-        last_at = last_created.get(u.id)
         joined_at = u.lunch_joined_at if meal_type == "lunch" else u.dinner_joined_at
         raw_entries.append(
-            {
-                "user": u,
-                "actual_count": actual,
-                "count_offset": offset,
-                "effective_count": effective,
-                "last_washed_date": last_d,
-                "last_washed_at": last_at,
-                "joined_at": joined_at or u.created_at,
-            }
+            (
+                u,
+                actual,
+                offset,
+                actual + offset,
+                last_d,
+                last_created.get(u.id),
+                joined_at or u.created_at,
+            )
         )
 
     raw_entries.sort(
         key=lambda e: (
-            e["effective_count"],
-            0 if e["last_washed_date"] is None else 1,
-            e["last_washed_date"] or date.min,
-            _to_utc(e["last_washed_at"]),
-            _to_utc(e["joined_at"]),
-            e["user"].id,
+            e[3],  # effective_count
+            0 if e[4] is None else 1,
+            e[4] or date.min,
+            _to_utc(e[5]),
+            _to_utc(e[6]),
+            e[0].id,
         )
     )
 
-    leaderboard: list[DishRotationMemberOut] = []
-    for idx, entry in enumerate(raw_entries):
-        last_d = entry["last_washed_date"]
-        days_since = (today - last_d).days if last_d is not None else None
-        leaderboard.append(
-            DishRotationMemberOut(
-                user=UserSummary.model_validate(entry["user"]),
-                rank=idx + 1,
-                actual_count=entry["actual_count"],
-                count_offset=entry["count_offset"],
-                effective_count=entry["effective_count"],
-                last_washed_date=last_d,
-                days_since_last_wash=days_since,
-                is_next=(idx == 0),
-            )
+    leaderboard = [
+        DishRotationMemberOut(
+            user=UserSummary.model_validate(u),
+            rank=idx + 1,
+            actual_count=actual,
+            count_offset=offset,
+            effective_count=effective,
+            last_washed_date=last_d,
+            days_since_last_wash=(today - last_d).days if last_d is not None else None,
+            is_next=(idx == 0),
         )
+        for idx, (u, actual, offset, effective, last_d, _, _) in enumerate(raw_entries)
+    ]
 
+    valid_today_logs = [log for log in today_logs if log.user is not None]
+    return DishMealStatusOut(
+        meal_type=meal_type,
+        next_dishwasher=leaderboard[0] if leaderboard else None,
+        leaderboard=leaderboard,
+        today_logged_by=[UserSummary.model_validate(log.user) for log in valid_today_logs],
+        today_log=_to_dish_log_out(valid_today_logs[0]) if valid_today_logs else None,
+    )
+
+
+def get_meal_status(db: Session, meal_type: MealType, today: date) -> DishMealStatusOut:
+    active_col = User.in_lunch_rotation if meal_type == "lunch" else User.in_dinner_rotation
+    active_users = list(db.scalars(select(User).where(active_col.is_(True))).all())
+    counts, last_dates, last_created = _get_meal_stats_map(db, meal_type)
     today_logs = list(
         db.scalars(
             select(DishLog)
@@ -148,34 +170,67 @@ def get_meal_status(db: Session, meal_type: MealType, today: date) -> DishMealSt
             .order_by(DishLog.created_at.desc())
         ).all()
     )
-    today_users = [UserSummary.model_validate(log.user) for log in today_logs if log.user is not None]
-    primary_today_log = (
-        DishLogOut(
-            id=today_logs[0].id,
-            user=UserSummary.model_validate(today_logs[0].user),
-            wash_date=today_logs[0].wash_date,
-            meal_type=today_logs[0].meal_type,  # type: ignore[arg-type]
-            note=today_logs[0].note,
-            created_at=today_logs[0].created_at,
-        )
-        if today_logs and today_logs[0].user is not None
-        else None
-    )
-
-    return DishMealStatusOut(
-        meal_type=meal_type,
-        next_dishwasher=leaderboard[0] if leaderboard else None,
-        leaderboard=leaderboard,
-        today_logged_by=today_users,
-        today_log=primary_today_log,
-    )
+    return _build_meal_status(meal_type, today, active_users, counts, last_dates, last_created, today_logs)
 
 
 def get_dish_overview(db: Session, today: date) -> DishOverviewResponse:
+    # Batch-load both lunch and dinner in 3 queries total (instead of 6)
+    all_users = list(db.scalars(select(User)).all())
+    stat_rows = db.execute(
+        select(
+            DishLog.meal_type,
+            DishLog.user_id,
+            func.count(DishLog.id),
+            func.max(DishLog.wash_date),
+            func.max(DishLog.created_at),
+        ).group_by(DishLog.meal_type, DishLog.user_id)
+    ).all()
+    today_logs = list(
+        db.scalars(
+            select(DishLog)
+            .options(joinedload(DishLog.user))
+            .where(DishLog.wash_date == today)
+            .order_by(DishLog.created_at.desc())
+        ).all()
+    )
+
+    counts: dict[str, dict[int, int]] = {"lunch": {}, "dinner": {}}
+    last_dates: dict[str, dict[int, date]] = {"lunch": {}, "dinner": {}}
+    last_created: dict[str, dict[int, datetime]] = {"lunch": {}, "dinner": {}}
+    for m_type, uid, cnt, max_d, max_at in stat_rows:
+        if m_type not in counts:
+            continue
+        counts[m_type][uid] = int(cnt)
+        if max_d is not None:
+            last_dates[m_type][uid] = max_d
+        if max_at is not None:
+            last_created[m_type][uid] = max_at
+
+    logs_by_meal: dict[str, list[DishLog]] = {"lunch": [], "dinner": []}
+    for log in today_logs:
+        if log.meal_type in logs_by_meal:
+            logs_by_meal[log.meal_type].append(log)
+
     return DishOverviewResponse(
         today=today,
-        lunch=get_meal_status(db, "lunch", today),
-        dinner=get_meal_status(db, "dinner", today),
+        lunch=_build_meal_status(
+            "lunch",
+            today,
+            [u for u in all_users if u.in_lunch_rotation],
+            counts["lunch"],
+            last_dates["lunch"],
+            last_created["lunch"],
+            logs_by_meal["lunch"],
+        ),
+        dinner=_build_meal_status(
+            "dinner",
+            today,
+            [u for u in all_users if u.in_dinner_rotation],
+            counts["dinner"],
+            last_dates["dinner"],
+            last_created["dinner"],
+            logs_by_meal["dinner"],
+        ),
     )
 
 
@@ -200,15 +255,4 @@ def list_dish_logs(
     stmt = stmt.limit(limit)
 
     logs = list(db.scalars(stmt).all())
-    return [
-        DishLogOut(
-            id=log.id,
-            user=UserSummary.model_validate(log.user),
-            wash_date=log.wash_date,
-            meal_type=log.meal_type,  # type: ignore[arg-type]
-            note=log.note,
-            created_at=log.created_at,
-        )
-        for log in logs
-        if log.user is not None
-    ]
+    return [_to_dish_log_out(log) for log in logs if log.user is not None]
