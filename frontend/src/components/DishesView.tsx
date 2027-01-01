@@ -255,6 +255,32 @@ export function DishesView({
   const lunchNext = overview?.lunch.next_dishwasher ?? null;
   const dinnerNext = overview?.dinner.next_dishwasher ?? null;
 
+  const lunchGap = useMemo(() => {
+    const board = overview?.lunch.leaderboard ?? [];
+    if (board.length <= 1) return { hasGap: false, behindByUser: new Map<number, number>() };
+    const counts = board.map((m) => m.effective_count);
+    const maxCount = Math.max(...counts);
+    const minCount = Math.min(...counts);
+    const behindByUser = new Map<number, number>();
+    for (const m of board) {
+      behindByUser.set(m.user.id, maxCount - m.effective_count);
+    }
+    return { hasGap: maxCount > minCount, behindByUser };
+  }, [overview?.lunch.leaderboard]);
+
+  const dinnerGap = useMemo(() => {
+    const board = overview?.dinner.leaderboard ?? [];
+    if (board.length <= 1) return { hasGap: false, behindByUser: new Map<number, number>() };
+    const counts = board.map((m) => m.effective_count);
+    const maxCount = Math.max(...counts);
+    const minCount = Math.min(...counts);
+    const behindByUser = new Map<number, number>();
+    for (const m of board) {
+      behindByUser.set(m.user.id, maxCount - m.effective_count);
+    }
+    return { hasGap: maxCount > minCount, behindByUser };
+  }, [overview?.dinner.leaderboard]);
+
   const lunchRowStyle = {
     gridTemplateColumns: `repeat(${Math.max(lunchUsers.length, 1)}, minmax(0, 1fr))`,
   };
@@ -372,10 +398,11 @@ export function DishesView({
                     <div className="grid gap-1.5" style={lunchRowStyle}>
                       {lunchUsers.map((u) => {
                         const isWashed = selectedDayLogs?.lunch?.user.id === u.id;
-                        const isNextUp =
-                          isSelectedToday &&
-                          !selectedDayLogs?.lunch &&
-                          lunchNext?.user.id === u.id;
+                        const isWaitingForNext =
+                          isSelectedToday && !selectedDayLogs?.lunch && Boolean(lunchNext);
+                        const isNextUp = isWaitingForNext && lunchNext?.user.id === u.id;
+                        const isDimmed = isWaitingForNext && !isNextUp;
+                        const behind = lunchGap.behindByUser.get(u.id) ?? 0;
                         return (
                           <button
                             key={u.id}
@@ -394,12 +421,14 @@ export function DishesView({
                                 ? undefined
                                 : { borderBottomColor: u.avatar_color }
                             }
-                            className={`relative min-h-[48px] px-1 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
+                            className={`relative min-h-[48px] px-1 py-2 rounded-xl border text-center flex flex-col items-center justify-center gap-0.5 active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
                               isWashed
                                 ? "bg-emerald-500 border-emerald-200 text-white shadow-md shadow-emerald-950/70"
                                 : isNextUp
-                                  ? "bg-amber-500/25 hover:bg-amber-500/35 border-amber-300 border-b-[3px] ring-1 ring-amber-400/50 text-amber-50 shadow-sm shadow-amber-950/60"
-                                  : "bg-[#261f16] hover:bg-[#33291c] border-amber-500/40 border-b-[3px] text-amber-50"
+                                  ? "bg-amber-400/35 hover:bg-amber-400/45 border-amber-300 border-b-[3px] ring-2 ring-amber-400/70 text-white shadow-md shadow-amber-950/70"
+                                  : isDimmed
+                                    ? "opacity-45 hover:opacity-85 bg-[#1a1611] hover:bg-[#261f16] border-amber-500/20 border-b-[3px] text-amber-100/70"
+                                    : "bg-[#261f16] hover:bg-[#33291c] border-amber-500/40 border-b-[3px] text-amber-50"
                             }`}
                           >
                             {isWashed && (
@@ -414,6 +443,19 @@ export function DishesView({
                               minPx={8}
                               className="font-bold leading-tight text-center"
                             />
+                            {lunchGap.hasGap && (
+                              <span
+                                className={`text-[10px] leading-none font-bold tabular-nums ${
+                                  isWashed
+                                    ? "text-emerald-50/90"
+                                    : behind > 0
+                                      ? "text-amber-300"
+                                      : "text-amber-200/45"
+                                }`}
+                              >
+                                {behind > 0 ? t.dishCatchUp(behind) : t.dishCaughtUp}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -444,10 +486,11 @@ export function DishesView({
                     <div className="grid gap-1.5" style={dinnerRowStyle}>
                       {dinnerUsers.map((u) => {
                         const isWashed = selectedDayLogs?.dinner?.user.id === u.id;
-                        const isNextUp =
-                          isSelectedToday &&
-                          !selectedDayLogs?.dinner &&
-                          dinnerNext?.user.id === u.id;
+                        const isWaitingForNext =
+                          isSelectedToday && !selectedDayLogs?.dinner && Boolean(dinnerNext);
+                        const isNextUp = isWaitingForNext && dinnerNext?.user.id === u.id;
+                        const isDimmed = isWaitingForNext && !isNextUp;
+                        const behind = dinnerGap.behindByUser.get(u.id) ?? 0;
                         return (
                           <button
                             key={u.id}
@@ -466,12 +509,14 @@ export function DishesView({
                                 ? undefined
                                 : { borderBottomColor: u.avatar_color }
                             }
-                            className={`relative min-h-[48px] px-1 py-2 rounded-xl border text-center flex items-center justify-center active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
+                            className={`relative min-h-[48px] px-1 py-2 rounded-xl border text-center flex flex-col items-center justify-center gap-0.5 active:scale-[0.97] disabled:opacity-50 transition min-w-0 ${
                               isWashed
                                 ? "bg-emerald-500 border-emerald-200 text-white shadow-md shadow-emerald-950/70"
                                 : isNextUp
-                                  ? "bg-indigo-500/25 hover:bg-indigo-500/35 border-indigo-300 border-b-[3px] ring-1 ring-indigo-400/50 text-indigo-50 shadow-sm shadow-indigo-950/60"
-                                  : "bg-[#161a2b] hover:bg-[#1e243b] border-indigo-500/40 border-b-[3px] text-indigo-50"
+                                  ? "bg-indigo-400/35 hover:bg-indigo-400/45 border-indigo-300 border-b-[3px] ring-2 ring-indigo-400/70 text-white shadow-md shadow-indigo-950/70"
+                                  : isDimmed
+                                    ? "opacity-45 hover:opacity-85 bg-[#121520] hover:bg-[#1a1f30] border-indigo-500/20 border-b-[3px] text-indigo-100/70"
+                                    : "bg-[#161a2b] hover:bg-[#1e243b] border-indigo-500/40 border-b-[3px] text-indigo-50"
                             }`}
                           >
                             {isWashed && (
@@ -486,6 +531,19 @@ export function DishesView({
                               minPx={8}
                               className="font-bold leading-tight text-center"
                             />
+                            {dinnerGap.hasGap && (
+                              <span
+                                className={`text-[10px] leading-none font-bold tabular-nums ${
+                                  isWashed
+                                    ? "text-emerald-50/90"
+                                    : behind > 0
+                                      ? "text-indigo-300"
+                                      : "text-indigo-200/45"
+                                }`}
+                              >
+                                {behind > 0 ? t.dishCatchUp(behind) : t.dishCaughtUp}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -635,9 +693,10 @@ export function DishesView({
 
                   {hasAnyLog && (
                     <div className="w-full space-y-0.5">
-                      {dayLogs?.lunch && (
+                      {/* Row 1: always Lunch */}
+                      {dayLogs?.lunch ? (
                         <div
-                          className="w-full rounded px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] font-bold text-white shadow-sm break-all sm:break-words"
+                          className="w-full min-h-[15px] sm:min-h-[20px] rounded px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] font-bold text-white shadow-sm break-all sm:break-words"
                           style={{ backgroundColor: dayLogs.lunch.user.avatar_color }}
                         >
                           <span className="inline-block rounded bg-amber-950/65 text-amber-200 px-0.5 mr-0.5 text-[8.5px] sm:text-[9.5px] font-extrabold">
@@ -645,11 +704,19 @@ export function DishesView({
                           </span>
                           {dayLogs.lunch.user.name}
                         </div>
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="w-full min-h-[15px] sm:min-h-[20px] px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] select-none"
+                        >
+                          &nbsp;
+                        </div>
                       )}
 
+                      {/* Row 2: always Dinner */}
                       {dayLogs?.dinner && (
                         <div
-                          className="w-full rounded px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] font-bold text-white shadow-sm break-all sm:break-words"
+                          className="w-full min-h-[15px] sm:min-h-[20px] rounded px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] font-bold text-white shadow-sm break-all sm:break-words"
                           style={{ backgroundColor: dayLogs.dinner.user.avatar_color }}
                         >
                           <span className="inline-block rounded bg-indigo-950/65 text-indigo-200 px-0.5 mr-0.5 text-[8.5px] sm:text-[9.5px] font-extrabold">
