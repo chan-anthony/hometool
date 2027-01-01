@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import LaundryNotification, LaundryRequest, User, utc_now
-from app.services.laundry import get_laundry_calendar
+from app.services.laundry import _to_utc, get_laundry_calendar
 
 logger = logging.getLogger(__name__)
 
@@ -608,7 +608,7 @@ def check_and_send_next_candidate_booking_notifications(
     now_local: Optional[datetime] = None,
     sender=send_ntfy_message,
 ) -> int:
-    """At 00:00 on an open wash day, notify #1 first, then broadcast 2 days later if still unbooked."""
+    """At 00:00, if no future booking exists (> today), notify #1 first, then escalate 2 days after first open day."""
     now_local, tz = _normalize_local_now(now_local)
 
     today = now_local.date()
@@ -616,19 +616,19 @@ def check_and_send_next_candidate_booking_notifications(
     if not (midnight_start <= now_local < midnight_start + timedelta(minutes=15)):
         return 0
 
-    # Any active booking on today or in the future means today is not an open unbooked cycle
-    has_active_booking = (
-        db.scalar(
-            select(LaundryRequest.id)
-            .where(
-                LaundryRequest.status == "active",
-                LaundryRequest.target_date >= today,
-            )
-            .limit(1)
+    # Any active booking strictly after today means the next slot is already booked
+    upcoming_active = db.execute(
+        select(
+            LaundryRequest.id,
+            LaundryRequest.user_id,
+            LaundryRequest.target_date,
+            LaundryRequest.created_at,
+        ).where(
+            LaundryRequest.status == "active",
+            LaundryRequest.target_date >= today,
         )
-        is not None
-    )
-    if has_active_booking:
+    ).all()
+    if any(t_date > today for _, _, t_date, _ in upcoming_active):
         return 0
 
     all_users = list(
@@ -654,9 +654,35 @@ def check_and_send_next_candidate_booking_notifications(
     )
     latest_global_wash: Optional[date] = max(last_washed_by_user.values(), default=None)
 
-    # Today must be an open wash day (at least 1 rest day after the latest wash)
-    if latest_global_wash is not None and today < latest_global_wash + timedelta(days=2):
-        return 0
+    # Only today's priority winner (not waitlisted candidates) is treated as washing today.
+    today_already_washed = latest_global_wash == today
+    today_booked_user_ids: set[int] = set()
+    if upcoming_active and not today_already_washed:
+        sorted_today = sorted(
+            upcoming_active,
+            key=lambda row: (
+                0 if row[1] not in last_washed_by_user else 1,
+                last_washed_by_user.get(row[1]) or date.min,
+                _to_utc(row[3]),
+                row[0],
+            ),
+        )
+        today_booked_user_ids = {sorted_today[0][1]}
+
+    # Treat today's booked winner as effectively washing today when ranking the *next* priority user
+    effective_last_date: dict[int, date] = {
+        **last_washed_by_user,
+        **{uid: today for uid in today_booked_user_ids},
+    }
+
+    # Rank all eligible users by longest wait since last wash / today's booking (never washed first)
+    all_users.sort(
+        key=lambda u: (
+            0 if u.id not in effective_last_date else 1,
+            effective_last_date.get(u.id) or date.min,
+            u.id,
+        )
+    )
 
     # Latest past unwashed booking (< today), e.g. someone booked yesterday but never marked washed
     latest_past_active: Optional[date] = db.scalar(
@@ -665,6 +691,16 @@ def check_and_send_next_candidate_booking_notifications(
             LaundryRequest.target_date < today,
         )
     )
+
+    # Anchor for per-cycle deduplication
+    anchor_dates: list[date] = []
+    if latest_global_wash is not None:
+        anchor_dates.append(latest_global_wash)
+    if latest_past_active is not None:
+        anchor_dates.append(latest_past_active)
+    if today_booked_user_ids:
+        anchor_dates.append(today)
+    cycle_anchor = max(anchor_dates) if anchor_dates else date.min
 
     # First open wash day of this unbooked cycle:
     # - A completed wash W blocks W and W+1, so first open day is W+2
@@ -676,26 +712,21 @@ def check_and_send_next_candidate_booking_notifications(
         open_candidates.append(latest_past_active + timedelta(days=1))
     first_open_day: Optional[date] = max(open_candidates) if open_candidates else None
 
-    # Rank all eligible users by longest wait since last wash (never washed first)
-    all_users.sort(
-        key=lambda u: (
-            0 if u.id not in last_washed_by_user else 1,
-            last_washed_by_user.get(u.id) or date.min,
-            u.id,
-        )
+    # Notify #1 right away; escalate to all opted-in users 2 days after first_open_day if still unbooked
+    is_escalated = (
+        not today_booked_user_ids
+        and first_open_day is not None
+        and today >= first_open_day + timedelta(days=2)
     )
-
-    cycle_anchor = first_open_day or date.min
-
-    # Notify #1 on first_open_day, give 2 days grace, and escalate to all opted-in users on first_open_day + 2d
-    is_escalated = first_open_day is not None and today >= first_open_day + timedelta(days=2)
     targets = all_users if is_escalated else [all_users[0]]
 
     # Filter opted-in targets before querying notification history or earliest open date
     eligible_targets = [
         (idx, u)
         for idx, u in enumerate(targets)
-        if u.notify_when_next_to_book and u.ntfy_topic
+        if u.notify_when_next_to_book
+        and u.ntfy_topic
+        and effective_last_date.get(u.id) != today
     ]
     if not eligible_targets:
         return 0
