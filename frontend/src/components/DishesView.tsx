@@ -656,7 +656,7 @@ export function DishesView({
                   key={dateStr}
                   type="button"
                   onClick={() => selectDateAndSyncWindow(dateStr)}
-                  className={`min-h-[42px] sm:min-h-[64px] p-0.5 sm:p-1.5 rounded-md sm:rounded-lg border text-left flex flex-col justify-start gap-0.5 transition active:scale-[0.97] ${
+                  className={`min-h-[42px] sm:min-h-[64px] p-0.5 sm:p-1.5 rounded-md sm:rounded-lg border text-left flex flex-col transition active:scale-[0.97] ${
                     isSelected
                       ? "border-slate-100 ring-2 ring-slate-100/30 bg-[#1b2230]"
                       : isToday
@@ -670,33 +670,33 @@ export function DishesView({
                             : "border-[#252c38] hover:border-[#364154] bg-[#13171d]"
                   }`}
                 >
-                  <div className="flex items-center justify-between w-full">
-                    <span
-                      className={`text-[10px] sm:text-xs font-bold h-4 sm:h-5 rounded-full flex items-center justify-center leading-none ${
-                        showMonthPrefix ? "px-1" : "w-4 sm:w-5"
-                      } ${
-                        isToday
-                          ? "bg-amber-400 text-slate-950 font-extrabold shadow-sm shadow-amber-500/40"
-                          : isPast
-                            ? "text-slate-500"
-                            : showMonthPrefix
-                              ? "text-blue-300"
-                              : "text-slate-200"
-                      }`}
-                    >
-                      {dayLabel}
-                    </span>
-                    {isAllActiveMealsDone && (
-                      <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400 shrink-0" />
-                    )}
-                  </div>
+                  <div className="w-full flex-1 grid grid-rows-[auto_1fr_1fr] gap-0.5">
+                    <div className="flex items-center justify-between w-full">
+                      <span
+                        className={`text-[10px] sm:text-xs font-bold h-4 sm:h-5 rounded-full flex items-center justify-center leading-none ${
+                          showMonthPrefix ? "px-1" : "w-4 sm:w-5"
+                        } ${
+                          isToday
+                            ? "bg-amber-400 text-slate-950 font-extrabold shadow-sm shadow-amber-500/40"
+                            : isPast
+                              ? "text-slate-500"
+                              : showMonthPrefix
+                                ? "text-blue-300"
+                                : "text-slate-200"
+                        }`}
+                      >
+                        {dayLabel}
+                      </span>
+                      {isAllActiveMealsDone && (
+                        <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400 shrink-0" />
+                      )}
+                    </div>
 
-                  {hasAnyLog && (
-                    <div className="w-full space-y-0.5">
-                      {/* Row 1: always Lunch */}
-                      {dayLogs?.lunch ? (
+                    {/* Row 1: Lunch (aligned across the week) */}
+                    <div className="w-full self-start">
+                      {dayLogs?.lunch && (
                         <div
-                          className="w-full min-h-[15px] sm:min-h-[20px] rounded px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] font-bold text-white shadow-sm break-all sm:break-words"
+                          className="w-full rounded px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] font-bold text-white shadow-sm break-all sm:break-words"
                           style={{ backgroundColor: dayLogs.lunch.user.avatar_color }}
                         >
                           <span className="inline-block rounded bg-amber-950/65 text-amber-200 px-0.5 mr-0.5 text-[8.5px] sm:text-[9.5px] font-extrabold">
@@ -704,19 +704,14 @@ export function DishesView({
                           </span>
                           {dayLogs.lunch.user.name}
                         </div>
-                      ) : (
-                        <div
-                          aria-hidden="true"
-                          className="w-full min-h-[15px] sm:min-h-[20px] px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] select-none"
-                        >
-                          &nbsp;
-                        </div>
                       )}
+                    </div>
 
-                      {/* Row 2: always Dinner */}
+                    {/* Row 2: Dinner (aligned across the week) */}
+                    <div className="w-full self-start">
                       {dayLogs?.dinner && (
                         <div
-                          className="w-full min-h-[15px] sm:min-h-[20px] rounded px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] font-bold text-white shadow-sm break-all sm:break-words"
+                          className="w-full rounded px-1 py-[1px] sm:py-0.5 text-[9.5px] sm:text-[11px] leading-[1.15] font-bold text-white shadow-sm break-all sm:break-words"
                           style={{ backgroundColor: dayLogs.dinner.user.avatar_color }}
                         >
                           <span className="inline-block rounded bg-indigo-950/65 text-indigo-200 px-0.5 mr-0.5 text-[8.5px] sm:text-[9.5px] font-extrabold">
@@ -726,7 +721,7 @@ export function DishesView({
                         </div>
                       )}
                     </div>
-                  )}
+                  </div>
                 </button>
               );
             })}
